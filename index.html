@@ -49,10 +49,14 @@
   #doc del,#doc s { opacity:.6; }
   #doc ul,#doc ol { margin:0 0 1.05em; padding-left:1.5em; }
   #doc li { margin:.22em 0; }
+  /* contenteditable can wrap an item's text in a <p>/<div>; keep those blocks
+     from re-introducing a left margin and outdenting past the bullet. */
+  #doc li > p, #doc li > div { margin:0; min-height:0; }
   #doc li::marker { color:var(--accent); font-weight:700; }
   #doc li input[type=checkbox] { margin-right:.5em; accent-color:var(--accent); }
   #doc blockquote { margin:0 0 1.05em; padding:.1em 0 .1em 1.1em; border-left:3px solid var(--accent); color:var(--muted); }
-  #doc hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
+  /* "---" expands into a full-width, deliberately minimal rule. */
+  #doc hr { width:100%; border:0; border-top:1px solid var(--line); margin:2em 0; }
   #doc code { font-family:ui-monospace, Menlo, monospace; font-size:calc(13px * var(--z));
     line-height:1.5; background:var(--code); padding:2px 5px; border-radius:4px; }
   #doc pre { background:var(--code); padding:14px 16px; border-radius:9px; overflow:auto; margin:0 0 1.05em; }
@@ -134,6 +138,7 @@
   <button class="wide" id="doSaveAs">Save As…</button>
   <button class="wide" id="doReload">Reload from disk</button>
   <button class="wide" id="doTheme">Toggle light / dark</button>
+  <button class="wide" id="doSettings" hidden>Settings… (⌘,)</button>
   <div id="pathRow" hidden><input id="openPath" placeholder="path relative to ~/Workspace"></div>
 </div>
 
@@ -162,7 +167,10 @@ function setTheme(t) {
   // Tell AppKit so the transparent titlebar matches the document chrome.
   if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'theme', value:t});
 }
-function toggleTheme() { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); }
+function toggleTheme() {
+  if (NATIVE) { window.webkit.messageHandlers.native.postMessage({type:'toggleTheme'}); return; }
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+}
 /* ---------- zoom: scale document type, keep the toolbar fixed ---------- */
 let zoomLevel = 1;
 const ZOOM_MIN = 0.6, ZOOM_MAX = 2, ZOOM_STEP = 0.1;
@@ -271,18 +279,43 @@ function mdToHtml(src) {
       out.push('<blockquote>'+inline(buf.join(' '))+'</blockquote>'); continue;
     }
     if (/^\s*([-*+]|\d+\.)\s+/.test(L)) {
-      const ordered = /^\s*\d+\.\s+/.test(L), items = [];
+      const ordered = /^\s*\d+\.\s+/.test(L), items = [], marker = /^\s*([-*+]|\d+\.)\s+/;
       const startNum = ordered ? (parseInt((L.match(/^\s*(\d+)\./) || [])[1], 10) || 1) : 1;
-      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
-        let t = lines[i].replace(/^\s*([-*+]|\d+\.)\s+/,'');
-        const task = t.match(/^\[([ xX])\]\s*(.*)$/);
-        if (task) t = '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'> '+inline(task[2]);
-        else t = inline(t);
-        items.push('<li>'+t+'</li>'); i++;
+      /* A list is ONE block. Blank lines between items (loose list) and indented
+         or lazy continuation lines must stay inside it: otherwise a wrapped item
+         becomes a flush-left <p> beside a one-item <ul>, which is what makes the
+         bullets look outdented and double-spaced. Only a new block type, a
+         ul/ol boundary, or a flush-left paragraph after a blank ends the list. */
+      while (i < lines.length) {
+        const line = lines[i];
+        if (marker.test(line)) {
+          if (/^\s*\d+\.\s+/.test(line) !== ordered) break;
+          items.push(line.replace(marker, '')); i++; continue;
+        }
+        if (/^\s*$/.test(line)) {
+          let j = i; while (j < lines.length && /^\s*$/.test(lines[j])) j++;
+          if (j >= lines.length) { i = j; break; }
+          const nxt = lines[j], nextIsMarker = marker.test(nxt);
+          const sameKind = nextIsMarker && (/^\s*\d+\.\s+/.test(nxt) === ordered);
+          const cont = !nextIsMarker && /^\s+\S/.test(nxt) && !isBlockStart(nxt);
+          if (!sameKind && !cont) break;
+          i = j; continue;
+        }
+        if (items.length && !isBlockStart(line)) {
+          items[items.length - 1] += ' ' + line.trim(); i++; continue;
+        }
+        break;
       }
+      const body = items.map(raw => {
+        const task = raw.match(/^\[([ xX])\]\s*(.*)$/);
+        const t = task
+          ? '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'> '+inline(task[2])
+          : inline(raw);
+        return '<li>'+t+'</li>';
+      }).join('');
       const ltag = ordered ? 'ol' : 'ul';
       const lattr = (ordered && startNum !== 1) ? ' start="'+startNum+'"' : '';
-      out.push('<'+ltag+lattr+'>'+items.join('')+'</'+ltag+'>'); continue;
+      out.push('<'+ltag+lattr+'>'+body+'</'+ltag+'>'); continue;
     }
     const buf = [L]; i++;
     while (i < lines.length && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
@@ -315,17 +348,20 @@ function listMd(list, depth) {
   [...list.children].forEach((li, idx) => {
     if (li.tagName !== 'LI') return;
     const nested = [...li.children].filter(c => c.tagName === 'UL' || c.tagName === 'OL');
-    let text = '';
-    li.childNodes.forEach(c => {
-      if (c.nodeType === 3) text += c.nodeValue.replace(/\u00a0/g,' ');
-      else if (c.nodeType === 1 && !(c.tagName==='UL'||c.tagName==='OL')) {
-        if (c.tagName === 'INPUT' && c.type === 'checkbox') text = (c.checked?'[x] ':'[ ] ') + text;
-        else text += inlineMd(c);
-      }
+    /* Serialize the item's inline run as a whole. Calling inlineMd on each child
+       element loses the Markdown markers for <code>/<strong>/<em>/<a>, which is
+       how `a.md`, `b.md` used to collapse into "a.mdb.md" on save. */
+    const flat = li.cloneNode(true);
+    flat.querySelectorAll('ul,ol').forEach(n => n.remove());
+    let task = '';
+    flat.querySelectorAll('input[type=checkbox]').forEach(cb => {
+      task = cb.checked ? '[x] ' : '[ ] '; cb.remove();
     });
+    const body = inlineMd(flat).replace(/\s*\n\s*/g,' ').trim();
+    const text = task + body;
     const base = list.tagName === 'OL' ? (parseInt(list.getAttribute('start'), 10) || 1) : 1;
     const prefix = '  '.repeat(depth) + (list.tagName === 'OL' ? (base+idx)+'. ' : '- ');
-    rows.push(prefix + text.trim());
+    rows.push(prefix + text);
     nested.forEach(n => rows.push(listMd(n, depth+1)));
   });
   return rows.join('\n');
@@ -370,7 +406,7 @@ function normalizeInline(root) {
       const kids = [...el.children];
       for (let i = 0; i < kids.length - 1; i++) {
         const a = kids[i], b = kids[i+1];
-        if (b && b.parentNode === el && same(a,b)) {
+        if (b && b.parentNode === el && a.nextSibling === b && same(a,b)) {
           while (b.firstChild) a.appendChild(b.firstChild);
           b.remove(); changed = true; break;
         }
@@ -591,11 +627,40 @@ function tryAutoList() {
   pushHistory();                                   // converted list
   return true;
 }
+/* Three identical markers on an otherwise-empty line expand into a full-width
+   horizontal rule. Trigger on the THIRD keystroke, so "---" transforms as it is
+   typed; the caret lands in a fresh paragraph so typing can continue. */
+function tryAutoRule(key) {
+  if (!/^[-*_]$/.test(key)) return false;
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed) return false;
+  const a = s.anchorNode;
+  if (!a || a.nodeType !== 3 || !doc.contains(a) || s.anchorOffset !== a.nodeValue.length) return false;
+  if (closestTag(a, 'LI') || closestTag(a, 'TABLE') || closestTag(a, 'PRE') ||
+      closestTag(a, 'BLOCKQUOTE') || /^H[1-6]$/.test((a.parentNode.tagName || ''))) return false;
+  const text = a.nodeValue, parent = a.parentNode;
+  const block = (parent === doc) ? null
+    : (parent.parentElement === doc && /^(P|DIV)$/.test(parent.tagName) ? parent : null);
+  if (parent !== doc && !block) return false;
+  if (block && block.textContent !== text) return false;
+  const m = /^[ \t]*([-*_])\1$/.exec(text);
+  if (!m || m[1] !== key) return false;
+  pushHistory();                                   // literal two markers, for undo
+  const hr = document.createElement('hr'), p = document.createElement('p');
+  p.appendChild(document.createTextNode(''));
+  const target = block || a, host = target.parentNode;
+  host.insertBefore(hr, target); host.insertBefore(p, target); target.remove();
+  caretIn(p);
+  markChanged();
+  pushHistory();                                   // expanded rule
+  return true;
+}
 doc.addEventListener('keydown', e => {
   if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed) return;
   if (e.key === ' ') { if (tryAutoList()) e.preventDefault(); return; }
+  if (tryAutoRule(e.key)) { e.preventDefault(); return; }
   const li = closestTag(s.anchorNode, 'LI');
   if (!li) return;
   const list = li.parentElement;
@@ -636,10 +701,53 @@ function markChanged() {
 }
 doc.addEventListener('input', () => { markChanged(); scheduleHistory(); });
 doc.addEventListener('mousedown', () => { if (!doc.innerHTML.trim()) setTimeout(() => Native.focus(), 0); });
+/* ---------- link target (pure) ---------- */
+/* Only a single URL token can turn a selection into a link. Bare domains get
+   an https:// prefix; javascript:/data:/anything else stays plain text. */
+function linkTarget(raw) {
+  if (raw == null) return null;
+  const t = String(raw).trim();
+  if (!t || /\s/.test(t)) return null;
+  if (/^(https?:\/\/|mailto:|tel:|ftp:\/\/|\/|\.\/|\.\.\/|#)/i.test(t)) return t;
+  if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/i.test(t)) return 'https://' + t;
+  return null;
+}
+/* ---------- smart paste ---------- */
+let nativePasteAt = 0;
+function applyPaste(raw) {
+  const text = String(raw == null ? '' : raw);
+  // Native Cmd+V goes through AppKit -> Native.pasteText; keep it working in
+  // the link-URL input and other real form fields instead of the document.
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && !doc.contains(ae)) {
+    const start = ae.selectionStart == null ? ae.value.length : ae.selectionStart;
+    const end = ae.selectionEnd == null ? start : ae.selectionEnd;
+    ae.setRangeText(text, start, end, 'end');
+    ae.dispatchEvent(new Event('input', {bubbles:true}));
+    return 'field';
+  }
+  const url = linkTarget(text);
+  const s = window.getSelection();
+  if (url && s && s.rangeCount && !s.isCollapsed && s.toString().trim() &&
+      doc.contains(s.getRangeAt(0).commonAncestorContainer)) {
+    const range = s.getRangeAt(0).cloneRange();
+    pushHistory();
+    doc.focus();
+    s.removeAllRanges(); s.addRange(range);
+    document.execCommand('createLink', false, url);
+    markChanged(); pushHistory();
+    return 'link';
+  }
+  fmt('insertText', text);
+  return 'text';
+}
 doc.addEventListener('paste', e => {
   e.preventDefault();
-  const t = (e.clipboardData || window.clipboardData).getData('text/plain');
-  fmt('insertText', t);
+  // AppKit handles native Cmd+V (Edit > Paste targets AppDelegate). If WebKit
+  // also dispatches a paste event for that keystroke, don't insert it twice.
+  if (NATIVE && Date.now() - nativePasteAt < 400) return;
+  const cd = e.clipboardData || window.clipboardData;
+  applyPaste(cd ? cd.getData('text/plain') : '');
 });
 
 async function save() {
@@ -685,6 +793,10 @@ $('#doSave').onclick = () => save();
 $('#doSaveAs').onclick = nativeSaveAs;
 $('#doReload').onclick = () => { if (cur) { NATIVE ? window.webkit.messageHandlers.native.postMessage({type:'reload'}) : openPath(cur); } };
 $('#doTheme').onclick = toggleTheme;
+$('#doSettings').onclick = () => {
+  if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'settings'});
+};
+if (NATIVE) $('#doSettings').hidden = false;
 document.addEventListener('keydown', e => {
   const k = (e.key || '').toLowerCase(), mod = e.metaKey || e.ctrlKey;
   const inField = /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') && !doc.contains(e.target);
@@ -711,6 +823,7 @@ window.Native = {
     status('Saved '+lastSaved); updateInfo();
   },
   getMarkdown: getMarkdown,
+  pasteText: text => { nativePasteAt = Date.now(); return applyPaste(text); },
   undo: undo, redo: redo,
   setZoom: z => setZoom(z, false),
   focus: () => {

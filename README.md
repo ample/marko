@@ -23,6 +23,10 @@ Xcode project, no Electron, no Rust.
 - GFM pipe tables render as real tables and round-trip back to Markdown.
 - Cmd/Ctrl+Z walks a snapshot history back through successive edits; Cmd+Shift+Z or Ctrl+Y redoes.
 - In-place styled editing: zero layout shift, no raw `**` or `##` on screen.
+- Type `---` on an empty line to expand it into a full-width, minimal horizontal rule.
+- Paste a URL over highlighted text (⌘V) to turn that text into a link automatically.
+- File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
+- Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.
 
 ## Build locally
 
@@ -30,6 +34,13 @@ Xcode project, no Electron, no Rust.
 ./build.sh      # universal (arm64 + x86_64) Marko.app, ad-hoc signed
 ./package.sh    # Marko-<VERSION>.dmg (drag to Applications)
 open Marko.app
+```
+
+Renderer and input-rule checks (no build needed):
+
+```bash
+node scripts/verify-lists.mjs      # Markdown list regression tests
+node scripts/verify-features.mjs   # horizontal rule + smart-paste URL checks
 ```
 
 Local builds are **ad-hoc signed** — they run on this Mac but Gatekeeper will

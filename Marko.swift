@@ -57,6 +57,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "changed": doc.window.isDocumentEdited = true
             case "theme":
                 if let v = d["value"] as? String { doc.setChrome(v) }
+            case "toggleTheme": doc.owner?.toggleTheme()
+            case "settings":   doc.owner?.showSettings()
             case "zoom":
                 if let z = d["level"] as? Double {
                     UserDefaults.standard.set(z, forKey: "MarkoZoomLevel")
@@ -234,6 +236,9 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
             self.open(URL(fileURLWithPath: p2))
             self.eval("window.webkit.messageHandlers.native.postMessage({type:'log', text:'SELFTEST second title=' + document.title}); true")
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) { [weak self] in
+            self?.owner?.runFeatureSelfTest()
+        }
     }
 
     func eval(_ js: String) {
@@ -268,6 +273,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         window.title = u.lastPathComponent
         window.representedURL = u
         window.isDocumentEdited = false
+        owner?.noteRecent(u)
         eval("Native.load(\(jsLiteral(u.path)), \(jsLiteral(text)))")
     }
 
@@ -307,6 +313,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
             window.representedURL = u
             window.isDocumentEdited = false
             openedModificationDate = modDate(u)
+            owner?.noteRecent(u)
             eval("Native.markSaved(\(jsLiteral(u.path)), \(jsLiteral(text)))")
             debugLog("SWIFT WRITE OK: \(u.lastPathComponent) bytes=\(text.utf8.count)")
         } catch { alert("Save failed: \(error.localizedDescription)") }
@@ -344,11 +351,16 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 
     func formatBold()   { eval("(function(){doc.focus();fmt('bold');markChanged();})()") }
     func formatItalic() { eval("(function(){doc.focus();fmt('italic');markChanged();})()") }
-    func toggleTheme()  { eval("Native.setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')") }
-
+    // Settings owns the appearance preference; the view-menu toggle routes
+    // through AppDelegate so every window and the Settings panel stay in sync.
     func applyAppearance() {
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        eval("Native.setTheme(\(jsLiteral(dark ? "dark" : "light")))")
+        let fallback = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light"
+        applyTheme(owner?.resolvedTheme() ?? fallback)
+    }
+
+    func applyTheme(_ theme: String) {
+        setChrome(theme)                         // titlebar band + window appearance
+        eval("Native.setTheme(\(jsLiteral(theme))); true")
     }
 
     // MARK: - close / dirty
@@ -374,10 +386,57 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 
 // MARK: - application coordinator
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var docs: [MarkoWindow] = []
     var pendingOpenPaths: [String] = []
     var selftest = false
+    var forceDark = false
+    private var recentSubmenu: NSMenu!
+    private var settingsWindow: NSWindow?
+    private var settingsSegment: NSSegmentedControl?
+
+    // Self-tests use isolated keys so they never touch the user's preferences.
+    private var themeModeKey: String { selftest ? "MarkoThemeModeSelftest" : "MarkoThemeMode" }
+    private var recentsKey: String { selftest ? "MarkoRecentFilesSelftest" : "MarkoRecentFiles" }
+    private let recentsLimit = 10
+
+    var themeMode: String { UserDefaults.standard.string(forKey: themeModeKey) ?? "system" }
+
+    func resolvedTheme() -> String {
+        if forceDark { return "dark" }
+        switch themeMode {
+        case "light": return "light"
+        case "dark":  return "dark"
+        default:
+            return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light"
+        }
+    }
+
+    private func setAppAppearance() {
+        switch themeMode {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark":  NSApp.appearance = NSAppearance(named: .darkAqua)
+        default:      NSApp.appearance = nil
+        }
+    }
+
+    func setThemeMode(_ mode: String) {
+        UserDefaults.standard.set(mode, forKey: themeModeKey)
+        applyThemeMode()
+        debugLog("THEME set mode=\(mode) resolved=\(resolvedTheme())")
+    }
+
+    func applyThemeMode() {
+        setAppAppearance()
+        let t = resolvedTheme()
+        docs.forEach { $0.applyTheme(t) }
+        syncSettingsUI()
+        debugLog("THEME apply mode=\(themeMode) resolved=\(t) windows=\(docs.count)")
+    }
+
+    private func syncSettingsUI() {
+        settingsSegment?.selectedSegment = ["system", "light", "dark"].firstIndex(of: themeMode) ?? 0
+    }
 
     var active: MarkoWindow? {
         let key = NSApp.keyWindow
@@ -385,11 +444,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        // Deterministic theme for screenshots / verification.
-        if CommandLine.arguments.contains("--dark") {
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-        }
         selftest = CommandLine.arguments.contains("--selftest")
+        // Deterministic theme for screenshots / verification wins over a saved pref.
+        forceDark = CommandLine.arguments.contains("--dark")
+        if forceDark { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        else { setAppAppearance() }
         buildMenu()
         observeAppearance()
 
@@ -426,7 +485,186 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mi.submenu?.items.forEach { sub in s += "{\(sub.title)=\(sub.keyEquivalent)} " }
             s += "\n"
         }
-        debugLog("ARGS: \(CommandLine.arguments)\nMENUS:\n" + s)
+        menuNeedsUpdate(recentSubmenu)
+        let editMenu = NSApp.mainMenu?.items.first { $0.submenu?.title == "Edit" }?.submenu
+        let paste = editMenu?.item(withTitle: "Paste")
+        debugLog("ARGS: \(CommandLine.arguments)\nMENUS:\n" + s +
+                 "RECENT_SUBMENU: " + recentSubmenu.items.map { $0.title }.joined(separator: " | ") +
+                 " | PASTE_ACTION=" + String(describing: paste?.action) +
+                 " PASTE_KEY=" + (paste?.keyEquivalent ?? "nil") +
+                 " | THEME_MODE=" + themeMode + " RESOLVED=" + resolvedTheme())
+    }
+
+    // MARK: - self-test for the v1.5 features (scratch data only)
+
+    func runFeatureSelfTest() {
+        let dir = selfTestDir()
+        for name in ["recent-a.md", "recent-b.md"] {
+            try? "# \(name)".write(toFile: dir + "/" + name, atomically: true, encoding: .utf8)
+        }
+        noteRecent(URL(fileURLWithPath: dir + "/recent-a.md"))
+        noteRecent(URL(fileURLWithPath: dir + "/recent-b.md"))
+        menuNeedsUpdate(recentSubmenu)
+        debugLog("SELFTEST RECENTS=" + recentSubmenu.items.map { $0.title }.joined(separator: "|") +
+                 " PATHS=" + recentPaths().joined(separator: "|"))
+        debugLog("SELFTEST THEME mode=" + themeMode + " resolved=" + resolvedTheme() +
+                 " pasteboard=" + (NSPasteboard.general.string(forType: .string) ?? "nil"))
+
+        showSettings()
+        debugLog("SELFTEST SETTINGS window=" + (settingsWindow?.title ?? "nil") +
+                 " segments=" + String(settingsSegment?.segmentCount ?? -1) +
+                 " selected=" + String(settingsSegment?.selectedSegment ?? -1))
+        setThemeMode("dark")
+        debugLog("SELFTEST THEME DARK mode=" + themeMode + " resolved=" + resolvedTheme() +
+                 " appearance=" + (NSApp.appearance?.name.rawValue ?? "nil") +
+                 " selected=" + String(settingsSegment?.selectedSegment ?? -1))
+        setThemeMode("system")
+
+        // Exercise the HR input rule and the smart-paste bridge in the real
+        // WKWebView. Scratch document only; autosave is cancelled.
+        active?.eval("""
+        (function(){
+          const p = document.createElement('p'); p.appendChild(document.createTextNode('--'));
+          doc.innerHTML = ''; doc.appendChild(p);
+          const r = document.createRange(); r.setStart(p.firstChild, 2); r.collapse(true);
+          const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+          const ok = tryAutoRule('-');
+          clearTimeout(saveTimer);
+          window.webkit.messageHandlers.native.postMessage({type:'log',
+            text:'SELFTEST RULE ok=' + ok +
+                 ' dom=' + JSON.stringify(doc.innerHTML) +
+                 ' md=' + JSON.stringify(docToMarkdown())});
+
+          doc.innerHTML = '<p>Paste this link</p>';
+          const t = doc.firstChild.firstChild;
+          const r2 = document.createRange(); r2.setStart(t, 0); r2.setEnd(t, t.nodeValue.length);
+          const s2 = window.getSelection(); s2.removeAllRanges(); s2.addRange(r2);
+          const kind = window.Native.pasteText('https://example.com/spec');
+          clearTimeout(saveTimer);
+          window.webkit.messageHandlers.native.postMessage({type:'log',
+            text:'SELFTEST PASTE kind=' + kind +
+                 ' dom=' + JSON.stringify(doc.innerHTML) +
+                 ' md=' + JSON.stringify(docToMarkdown())});
+        })(); true
+        """)
+        // Leave no trace in the user's real preferences.
+        UserDefaults.standard.removeObject(forKey: recentsKey)
+        UserDefaults.standard.removeObject(forKey: themeModeKey)
+    }
+
+    // MARK: - recent documents
+
+    func recentPaths() -> [String] {
+        (UserDefaults.standard.array(forKey: recentsKey) as? [String] ?? [])
+            .filter { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    func noteRecent(_ u: URL) {
+        var list = UserDefaults.standard.array(forKey: recentsKey) as? [String] ?? []
+        if list.first == u.path { return }        // autosave must not churn the list
+        list.removeAll { $0 == u.path }
+        list.insert(u.path, at: 0)
+        if list.count > recentsLimit { list = Array(list.prefix(recentsLimit)) }
+        UserDefaults.standard.set(list, forKey: recentsKey)
+    }
+
+    @objc func openRecent(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? String,
+              FileManager.default.fileExists(atPath: p) else { return }
+        reveal(URL(fileURLWithPath: p))
+    }
+
+    @objc func clearRecentMenu() {
+        UserDefaults.standard.removeObject(forKey: recentsKey)
+        menuNeedsUpdate(recentSubmenu)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === recentSubmenu else { return }
+        menu.removeAllItems()
+        let paths = recentPaths()
+        if paths.isEmpty {
+            let empty = NSMenuItem(title: "No Recent Documents", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        } else {
+            for p in paths {
+                let item = NSMenuItem(title: URL(fileURLWithPath: p).lastPathComponent,
+                                      action: #selector(openRecent(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = p
+                item.toolTip = p
+                let icon = NSWorkspace.shared.icon(forFile: p)
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+        let clear = NSMenuItem(title: "Clear Menu", action: #selector(clearRecentMenu), keyEquivalent: "")
+        clear.target = self
+        menu.addItem(clear)
+    }
+
+    // MARK: - settings (application menu, Cmd+,)
+
+    @objc func showSettings() {
+        if let w = settingsWindow {
+            w.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            syncSettingsUI()
+            return
+        }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 178),
+                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.title = "Settings"
+        w.isReleasedWhenClosed = false
+        w.center()
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 178))
+
+        let heading = NSTextField(labelWithString: "Appearance")
+        heading.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        heading.frame = NSRect(x: 24, y: 132, width: 352, height: 20)
+        v.addSubview(heading)
+
+        let seg = NSSegmentedControl(frame: NSRect(x: 24, y: 98, width: 352, height: 26))
+        seg.segmentCount = 3
+        ["System", "Light", "Dark"].enumerated().forEach { seg.setLabel($1, forSegment: $0) }
+        seg.trackingMode = .selectOne
+        seg.target = self
+        seg.action = #selector(themeSegmentChanged(_:))
+        v.addSubview(seg)
+        settingsSegment = seg
+
+        let divider = NSBox(frame: NSRect(x: 24, y: 84, width: 352, height: 1))
+        divider.boxType = .separator
+        v.addSubview(divider)
+
+        let help = NSTextField(labelWithString: "Follow your Mac’s appearance, or keep Marko always light or dark. Applies to every open document.")
+        help.font = NSFont.systemFont(ofSize: 11)
+        help.textColor = .secondaryLabelColor
+        help.lineBreakMode = .byWordWrapping
+        help.frame = NSRect(x: 24, y: 26, width: 352, height: 46)
+        v.addSubview(help)
+
+        w.contentView = v
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow = w
+        syncSettingsUI()
+        debugLog("SETTINGS opened mode=\(themeMode)")
+    }
+
+    @objc func themeSegmentChanged(_ sender: NSSegmentedControl) {
+        let modes = ["system", "light", "dark"]
+        setThemeMode(modes.indices.contains(sender.selectedSegment) ? modes[sender.selectedSegment] : "system")
+    }
+
+    // MARK: - paste (Cmd+V / Edit > Paste)
+
+    @objc func pasteEdit() {
+        let t = NSPasteboard.general.string(forType: .string) ?? ""
+        active?.eval("Native.pasteText(\(jsLiteral(t))); true")
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
@@ -460,6 +698,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu()
         add(appMenu, "About Marko", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", target: NSApp)
         appMenu.addItem(.separator())
+        // macOS convention: "Settings…" lives in the application menu, the one
+        // immediately to the right of the system-owned Apple () menu.
+        add(appMenu, "Settings…", #selector(showSettings), ",", target: self)
+        appMenu.addItem(.separator())
+        add(appMenu, "Hide Marko", #selector(NSApplication.hide(_:)), "h", target: NSApp)
+        add(appMenu, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], target: NSApp)
+        add(appMenu, "Show All", #selector(NSApplication.unhideAllApplications(_:)), "", target: NSApp)
+        appMenu.addItem(.separator())
         add(appMenu, "Quit Marko", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -468,6 +714,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileMenu = NSMenu(title: "File")
         add(fileMenu, "New", #selector(newDocument), "n", target: self)
         add(fileMenu, "Open…", #selector(openDocument), "o", target: self)
+        let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        recentSubmenu = NSMenu(title: "Open Recent")
+        recentSubmenu.delegate = self          // populated lazily via menuNeedsUpdate
+        recentItem.submenu = recentSubmenu
+        fileMenu.addItem(recentItem)
+        fileMenu.addItem(.separator())
         add(fileMenu, "Save", #selector(saveDocument), "s", target: self)
         add(fileMenu, "Save As…", #selector(saveAsDocument), "s", [.command, .shift], target: self)
         add(fileMenu, "Reload from Disk", #selector(reloadDocument), "r", target: self)
@@ -484,7 +736,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(.separator())
         add(editMenu, "Cut", #selector(NSText.cut(_:)), "x")
         add(editMenu, "Copy", #selector(NSText.copy(_:)), "c")
-        add(editMenu, "Paste", #selector(NSText.paste(_:)), "v")
+        // Own Cmd+V: read the pasteboard here so the editor can turn a URL
+        // pasted over a selection into a link. Targeting the first responder
+        // would bypass that rule.
+        add(editMenu, "Paste", #selector(pasteEdit), "v", target: self)
         add(editMenu, "Select All", #selector(NSText.selectAll(_:)), "a")
         editMenu.addItem(.separator())
         add(editMenu, "Bold", #selector(formatBold), "b", target: self)
@@ -555,14 +810,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func zoomResetEdit()   { active?.eval("zoomReset(); true;") }
     @objc func formatBold()      { active?.formatBold() }
     @objc func formatItalic()    { active?.formatItalic() }
-    @objc func toggleTheme()     { docs.forEach { $0.toggleTheme() } }
+    @objc func toggleTheme()     { setThemeMode(resolvedTheme() == "dark" ? "light" : "dark") }
 
     func observeAppearance() {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(themeChanged),
             name: NSNotification.Name("AppleInterfaceThemeChangedNotification"), object: nil)
     }
-    @objc func themeChanged(_ n: Notification) { docs.forEach { $0.applyAppearance() } }
+    @objc func themeChanged(_ n: Notification) {
+        guard themeMode == "system" else { return }   // explicit Light/Dark ignores the system
+        // The system appearance can lag the distributed notification by a tick.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.docs.forEach { $0.applyAppearance() }
+        }
+    }
 }
 
 let app = NSApplication.shared

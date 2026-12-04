@@ -198,6 +198,9 @@
   .footer__links { display:flex; flex-wrap:wrap; gap:22px; font-size:14px; font-weight:600; }
   .footer__links a:hover { color:var(--violet); }
   .footer__note { margin:0; font-size:12px; color:var(--muted); }
+  .footer__note a { color:inherit; text-decoration:underline; text-underline-offset:3px;
+    text-decoration-color:var(--line); transition:color .15s ease; }
+  .footer__note a:hover { color:var(--violet); text-decoration-color:var(--violet); }
 
   /* --- dark mode (follows the OS setting) --- */
   @media (prefers-color-scheme: dark) {
@@ -265,7 +268,7 @@
         </a>
         <a class="btn btn--ghost" href="https://github.com/ample/marko" target="_blank" rel="noopener">View source &#8599;</a>
       </div>
-      <p class="meta">v1.4.1 &middot; Marko-1.4.1.dmg &middot; macOS 12+ &middot; signed &amp; notarized &middot; free, forever</p>
+      <p class="meta">v1.5.0 &middot; Marko-1.5.0.dmg &middot; macOS 12+ &middot; signed &amp; notarized &middot; free, forever</p>
     </section>
 
     <section class="preview">
@@ -274,7 +277,7 @@
         <source srcset="marko-window-dark.png" media="(prefers-color-scheme: dark)">
         <img src="marko-window.png" alt="The Marko editor: a single rendered column, shown in the theme that matches your system setting.">
       </picture>
-      <p class="preview__cap">Marko 1.4.1 &middot; one column, no panes, no clutter</p>
+      <p class="preview__cap">Marko 1.5.0 &middot; one column, no panes, no clutter</p>
     </section>
 
     <section class="section">
@@ -312,7 +315,7 @@
         <div class="run__col">
           <h3>Install the app</h3>
           <ol class="steps">
-            <li>Download <code>Marko-1.4.1.dmg</code> from the <a href="https://github.com/ample/marko/releases/latest" target="_blank" rel="noopener">latest release</a>.</li>
+            <li>Download <code>Marko-1.5.0.dmg</code> from the <a href="https://github.com/ample/marko/releases/latest" target="_blank" rel="noopener">latest release</a>.</li>
             <li>Open it and drag <b>Marko</b> into Applications.</li>
             <li>Launch it. Gatekeeper accepts it because it is Developer ID signed and notarized.</li>
           </ol>
@@ -342,7 +345,7 @@
       <a href="https://github.com/ample/marko/releases" target="_blank" rel="noopener">Releases</a>
       <a href="https://github.com/ample/marko/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
     </nav>
-    <p class="footer__note">A tiny thing by <a href="https://ample.co">Ample</a>.</p>
+    <p class="footer__note">A tiny thing by <a href="https://ample.co" target="_blank" rel="noopener">Ample</a>.</p>
   </footer>
 
 </div>

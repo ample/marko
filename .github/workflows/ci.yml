@@ -25,6 +25,11 @@ jobs:
           xcrun --find notarytool
           xcrun --find stapler
 
+      - name: Verifier suites
+        run: |
+          node scripts/verify-lists.mjs
+          node scripts/verify-features.mjs
+
       - name: Build (ad-hoc, no secrets)
         run: |
           chmod +x build.sh package.sh scripts/ci-release.sh
