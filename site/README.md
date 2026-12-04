@@ -7,9 +7,8 @@ manager, no framework.
 
 The microsite has its **own** minimal identity, drawn from the Marko brand mark
 (`marko-mark.png`): a warm paper ground, deep midnight ink, a periwinkle accent
-(from the folded corner), generous rounding, and the `#` as a quiet motif. It is
-deliberately unrelated to the Blood, Sweat & Tokens / Ample brutalist system.
-The only Ample reference is a single small line in the footer.
+(from the folded corner), generous rounding, and the `#` as a quiet motif. The
+only Ample reference is a single small line in the footer.
 
 ## Files
 
