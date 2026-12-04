@@ -42,6 +42,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "saveAs":  doc.saveAs(markdown: markdown)
             case "reload":  doc.reload()
             case "changed": doc.window.isDocumentEdited = true
+            case "theme":
+                if let v = d["value"] as? String { doc.setChrome(v) }
             case "zoom":
                 if let z = d["level"] as? Double {
                     UserDefaults.standard.set(z, forKey: "MarkoZoomLevel")
@@ -89,8 +91,8 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         window.title = initialFile?.lastPathComponent ?? "Untitled"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = .white
         window.isOpaque = true
+        setChrome(NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light")
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.delegate = self
@@ -189,6 +191,21 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
             if let e = err { debugLog("JSERROR: \(e.localizedDescription)") }
         }
     }
+
+    // MARK: - window chrome / theme
+
+    func setChrome(_ theme: String) {
+        let dark = theme == "dark"
+        // Matches --bg in index.html: #ffffff light / #1c1c1e dark.
+        window.backgroundColor = dark
+            ? NSColor(srgbRed: 0.1098, green: 0.1098, blue: 0.1176, alpha: 1)
+            : NSColor.white
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        debugLog("CHROME theme=\(theme) dark=\(dark)")
+    }
+
+    // A fresh, untouched empty canvas can be filled in place by Open…
+    var canReuseBlank: Bool { currentURL == nil && !window.isDocumentEdited && webReady }
 
     // MARK: - file I/O
 
@@ -309,6 +326,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // Deterministic theme for screenshots / verification.
+        if CommandLine.arguments.contains("--dark") {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
         selftest = CommandLine.arguments.contains("--selftest")
         buildMenu()
         observeAppearance()
@@ -354,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Finder "Open With" / double-click a .md file.
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         if docs.isEmpty { pendingOpenPaths.append(filename) }
-        else { newWindow(with: URL(fileURLWithPath: filename)) }
+        else { reveal(URL(fileURLWithPath: filename)) }
         return true
     }
 
@@ -437,17 +458,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func newDocument() { newWindow(with: nil) }
 
+    // Open… fills the focused blank canvas instead of stacking a second window.
+    func reveal(_ u: URL, in preferred: MarkoWindow? = nil) {
+        let w = preferred ?? active
+        if let w = w, w.canReuseBlank {
+            debugLog("REVEAL reuse blank -> \(u.lastPathComponent)")
+            w.open(u)
+        } else {
+            debugLog("REVEAL new window -> \(u.lastPathComponent)")
+            newWindow(with: u)
+        }
+    }
+
     @objc func openDocument() {
+        let target = active                 // capture BEFORE the sheet becomes key
         let p = NSOpenPanel()
         p.allowedFileTypes = ["md", "markdown"]
         p.allowsMultipleSelection = false
         p.canChooseDirectories = false
-        p.message = "Open a Markdown file in a new window"
-        if let w = active?.window {
+        p.message = "Open a Markdown file"
+        if let w = target?.window ?? active?.window {
             p.beginSheetModal(for: w) { [weak self] r in
-                if r == .OK, let u = p.url { self?.newWindow(with: u) }
+                if r == .OK, let u = p.url { self?.reveal(u, in: target) }
             }
-        } else if p.runModal() == .OK, let u = p.url { newWindow(with: u) }
+        } else if p.runModal() == .OK, let u = p.url { reveal(u, in: target) }
     }
 
     @objc func saveDocument()   { active?.saveDocument() }
