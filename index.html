@@ -287,6 +287,7 @@ function mdToHtml(src) {
     }
     if (/^\s*([-*+]|\d+\.)\s+/.test(L)) {
       const ordered = /^\s*\d+\.\s+/.test(L), items = [];
+      const startNum = ordered ? (parseInt((L.match(/^\s*(\d+)\./) || [])[1], 10) || 1) : 1;
       while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
         let t = lines[i].replace(/^\s*([-*+]|\d+\.)\s+/,'');
         const task = t.match(/^\[([ xX])\]\s*(.*)$/);
@@ -294,7 +295,9 @@ function mdToHtml(src) {
         else t = inline(t);
         items.push('<li>'+t+'</li>'); i++;
       }
-      out.push('<'+(ordered?'ol':'ul')+'>'+items.join('')+'</'+(ordered?'ol':'ul')+'>'); continue;
+      const ltag = ordered ? 'ol' : 'ul';
+      const lattr = (ordered && startNum !== 1) ? ' start="'+startNum+'"' : '';
+      out.push('<'+ltag+lattr+'>'+items.join('')+'</'+ltag+'>'); continue;
     }
     const buf = [L]; i++;
     while (i < lines.length && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
@@ -335,7 +338,8 @@ function listMd(list, depth) {
         else text += inlineMd(c);
       }
     });
-    const prefix = '  '.repeat(depth) + (list.tagName === 'OL' ? (idx+1)+'. ' : '- ');
+    const base = list.tagName === 'OL' ? (parseInt(list.getAttribute('start'), 10) || 1) : 1;
+    const prefix = '  '.repeat(depth) + (list.tagName === 'OL' ? (base+idx)+'. ' : '- ');
     rows.push(prefix + text.trim());
     nested.forEach(n => rows.push(listMd(n, depth+1)));
   });
@@ -425,7 +429,11 @@ function updateInfo() {
   $('#iSaved').textContent = lastSaved;
 }
 /* Show the hint only for a genuinely empty document. */
-function updateEmpty() { $('#empty').hidden = !!doc.innerHTML.trim(); }
+function updateEmpty() {
+  /* Trailing empty paragraphs (e.g. after leaving a list) are not content. */
+  const h = doc.innerHTML.trim().replace(/(<p>(\s|<br\s*\/?>)*<\/p>)+$/i, '').trim();
+  $('#empty').hidden = !!h;
+}
 
 /* ---------- undo / redo: snapshot the rendered DOM, never the raw source ---------- */
 let undoStack = [], redoStack = [], histTimer = null;
@@ -548,6 +556,96 @@ function togglePanel(id) {
 }
 $('#mInfo').onclick = () => togglePanel('pInfo');
 $('#mMore').onclick = () => togglePanel('pMore');
+
+/* ---------- list input rules: "* " / "1. " become real lists ---------- */
+function closestTag(node, tag) {
+  let n = node && (node.nodeType === 3 ? node.parentNode : node);
+  while (n && n !== doc) { if (n.tagName === tag) return n; n = n.parentElement; }
+  return null;
+}
+function caretIn(el) {
+  if (!el.firstChild || el.firstChild.nodeType !== 3) el.insertBefore(document.createTextNode(''), el.firstChild);
+  const r = document.createRange(); r.setStart(el.firstChild, 0); r.collapse(true);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function mergeAdjacentLists() {
+  let again = true;
+  while (again) {
+    again = false;
+    [...doc.children].forEach((el, i, arr) => {
+      if (!/^(UL|OL)$/.test(el.tagName)) return;
+      const nx = arr[i + 1];
+      if (!nx || nx.tagName !== el.tagName) return;
+      if (el.tagName === 'OL' && (el.hasAttribute('start') || nx.hasAttribute('start'))) return;
+      while (nx.firstChild) el.appendChild(nx.firstChild);
+      nx.remove(); again = true;
+    });
+  }
+}
+/* Convert only when the caret sits at the end of a fresh, otherwise-empty line. */
+function tryAutoList() {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed) return false;
+  const a = s.anchorNode;
+  if (!a || a.nodeType !== 3 || !doc.contains(a) || s.anchorOffset !== a.nodeValue.length) return false;
+  const text = a.nodeValue, parent = a.parentNode;
+  if (closestTag(a, 'LI') || closestTag(a, 'TABLE') || closestTag(a, 'PRE')) return false;
+  const block = (parent === doc) ? null
+    : (parent.parentElement === doc && /^(P|DIV)$/.test(parent.tagName) ? parent : null);
+  if (parent !== doc && !block) return false;
+  if (block && block.textContent !== text) return false;
+  let ordered = false, start = 1;
+  let m = /^[ \t]*[*+-]$/.exec(text);
+  if (!m) {
+    m = /^[ \t]*(\d+)[.)]$/.exec(text);
+    if (!m) return false;
+    ordered = true; start = parseInt(m[1], 10) || 1;
+  }
+  pushHistory();                                   // literal marker, for undo
+  const list = document.createElement(ordered ? 'ol' : 'ul');
+  if (ordered && start !== 1) list.setAttribute('start', String(start));
+  const li = document.createElement('li');
+  li.appendChild(document.createTextNode(''));
+  list.appendChild(li);
+  if (block) doc.replaceChild(list, block); else doc.replaceChild(list, a);
+  caretIn(li);
+  mergeAdjacentLists();
+  markChanged();
+  pushHistory();                                   // converted list
+  return true;
+}
+doc.addEventListener('keydown', e => {
+  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed) return;
+  if (e.key === ' ') { if (tryAutoList()) e.preventDefault(); return; }
+  const li = closestTag(s.anchorNode, 'LI');
+  if (!li) return;
+  const list = li.parentElement;
+  if (e.key === 'Enter' && li === list.lastElementChild && !li.textContent.trim()) {
+    e.preventDefault(); pushHistory();
+    const p = document.createElement('p'); p.appendChild(document.createTextNode(''));
+    if (list.children.length === 1) list.replaceWith(p);
+    else { li.remove(); list.after(p); }
+    caretIn(p); mergeAdjacentLists(); markChanged(); pushHistory(); return;
+  }
+  if (e.key === 'Backspace') {
+    const pre = s.getRangeAt(0).cloneRange();
+    pre.selectNodeContents(li); pre.setEnd(s.anchorNode, s.anchorOffset);
+    if (pre.toString().length || li !== list.firstElementChild) return;
+    e.preventDefault(); pushHistory();
+    if (list.children.length === 1 && !li.textContent.trim()) {
+      list.remove(); Native.focus();
+    } else {
+      const p = document.createElement('p');
+      while (li.firstChild) p.appendChild(li.firstChild);
+      if (list.children.length === 1) list.replaceWith(p);
+      else { li.remove(); list.before(p); }
+      caretIn(p);
+    }
+    mergeAdjacentLists(); markChanged(); pushHistory();
+  }
+});
 
 /* ---------- change tracking + save ---------- */
 function markChanged() {

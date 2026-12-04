@@ -198,7 +198,25 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
             guard let self = self else { return }
-            self.eval("window.webkit.messageHandlers.native.postMessage({type:'log', text:'AFTER SAVE title=' + document.title + ' dirty=' + window.Native.isDirty() + ' emptyHidden=' + document.querySelector('#empty').hidden}); true")
+            self.eval("""
+            (function(){
+              window.webkit.messageHandlers.native.postMessage({type:'log',
+                text:'AFTER SAVE title=' + document.title + ' dirty=' + window.Native.isDirty() +
+                     ' emptyHidden=' + document.querySelector('#empty').hidden});
+              // Exercise the Markdown list input rule inside the real WKWebView.
+              const p = document.createElement('p');
+              p.appendChild(document.createTextNode('*'));
+              doc.appendChild(p);
+              const r = document.createRange(); r.setStart(p.firstChild, 1); r.collapse(true);
+              const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+              const ok = tryAutoList();
+              clearTimeout(saveTimer);
+              window.webkit.messageHandlers.native.postMessage({type:'log',
+                text:'LIST RULE ok=' + ok +
+                     ' dom=' + JSON.stringify(doc.innerHTML.slice(-70)) +
+                     ' md=' + JSON.stringify(docToMarkdown().slice(-40))});
+            })(); true
+            """)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
             guard let self = self else { return }
