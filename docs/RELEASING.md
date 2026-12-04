@@ -83,9 +83,9 @@ outputs only; keep credential files outside the repo.
 
 ## Cutting a release
 
-The DMG is named `Marko-<version>.dmg` (e.g. `Marko-1.0.1.dmg`) and the same
+The DMG is named `Marko-<version>.dmg` (e.g. `Marko-1.1.0.dmg`) and the same
 version is stamped into `CFBundleShortVersionString` and `CFBundleVersion`.
-The version comes from the tag (`v1.0.1` -> `1.0.1`); for local ad-hoc builds it
+The version comes from the tag (`v1.1.0` -> `1.1.0`); for local ad-hoc builds it
 comes from the checked-in `VERSION` file, so bump that alongside any release.
 
 ```bash

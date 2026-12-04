@@ -25,6 +25,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "saveAs":        a.saveAs(markdown: markdown)
             case "reload":        a.reload()
             case "changed":       a.window?.isDocumentEdited = true
+            case "zoom":
+                if let z = d["level"] as? Double {
+                    UserDefaults.standard.set(z, forKey: "MarkoZoomLevel")
+                }
             case "log":
                 let line = "\(Date()): \(d["text"] ?? "")\n"
                 let path = "/tmp/marko-debug.log"
@@ -133,6 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
         add(viewMenu, "Toggle Light / Dark", #selector(toggleTheme), "d", target: self)
+        // No key equivalents: the shortcuts are handled in JS so menu clicks and
+        // Cmd+/- never double-apply a step.
+        add(viewMenu, "Zoom In", #selector(zoomInEdit), "", target: self)
+        add(viewMenu, "Zoom Out", #selector(zoomOutEdit), "", target: self)
+        add(viewMenu, "Actual Size", #selector(zoomResetEdit), "", target: self)
         viewItem.submenu = viewMenu
         main.addItem(viewItem)
 
@@ -143,6 +152,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // native UndoManager (which cannot see edits we serialize ourselves).
     @objc func undoEdit() { eval("undo(); true;") }
     @objc func redoEdit() { eval("redo(); true;") }
+
+    @objc func zoomInEdit()     { eval("zoomIn(); true;") }
+    @objc func zoomOutEdit()    { eval("zoomOut(); true;") }
+    @objc func zoomResetEdit()  { eval("zoomReset(); true;") }
 
     // MARK: - window
     func buildWindow() {
@@ -184,6 +197,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         applyAppearance()
         webReady = true
+        // Restore the saved zoom after the inline script has defined window.Native.
+        let savedZoom = UserDefaults.standard.object(forKey: "MarkoZoomLevel") as? Double ?? 1.0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.eval("window.Native.setZoom(\(savedZoom)); true")
+        }
         let first = pendingOpenPath ?? launchPath
         pendingOpenPath = nil
         launchPath = nil
@@ -200,7 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               ' | title=' + document.title +
               ' | pill=' + (!!document.querySelector('#pill')) +
               ' | docHead=' + JSON.stringify(document.querySelector('#doc').innerText.slice(0,180)) +
-              ' | theme=' + document.documentElement.dataset.theme}); true
+              ' | theme=' + document.documentElement.dataset.theme +
+              ' | zoom=' + getComputedStyle(document.documentElement).getPropertyValue('--z').trim()}); true
             """)
         }
         if selftest { scheduleSelfTest() }

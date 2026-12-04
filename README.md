@@ -4,6 +4,8 @@ A tiny, focused macOS Markdown editor: one rendered column, in-place styled
 editing, native Open/Save/Close. AppKit + WKWebView, built with `swiftc` — no
 Xcode project, no Electron, no Rust.
 
+- Cmd/Ctrl+`+` zooms document type in, Cmd/Ctrl+`-` out, Cmd/Ctrl+`0` resets; zoom persists across launches.
+
 ## Features
 
 - GFM pipe tables render as real tables and round-trip back to Markdown.
