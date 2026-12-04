@@ -219,7 +219,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               ' | pill=' + (!!document.querySelector('#pill')) +
               ' | docHead=' + JSON.stringify(document.querySelector('#doc').innerText.slice(0,180)) +
               ' | theme=' + document.documentElement.dataset.theme +
-              ' | zoom=' + getComputedStyle(document.documentElement).getPropertyValue('--z').trim()}); true
+              ' | zoom=' + getComputedStyle(document.documentElement).getPropertyValue('--z').trim() +
+              ' | sheetW=' + Math.round(document.querySelector('#sheet').getBoundingClientRect().width) +
+              ' | winW=' + document.documentElement.clientWidth}); true
             """)
         }
         if selftest { scheduleSelfTest() }

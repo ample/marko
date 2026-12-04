@@ -25,7 +25,8 @@
     -webkit-font-smoothing:antialiased;
   }
   #stage { height:100vh; overflow-y:auto; overflow-x:hidden; }
-  #sheet { width:100%; max-width:760px; margin:0 auto; padding:78px 64px 200px; }
+  /* Reading column grows with zoom, never wider than 85% of the window. */
+  #sheet { width:100%; max-width:var(--sheet-max,760px); margin:0 auto; padding:78px 64px 200px; }
   /* The document IS the editor. No mode switch, no re-layout. */
   #doc { outline:none; caret-color:var(--accent); min-height:50vh; font-size:calc(15px * var(--z)); }
   #doc:focus { outline:none; }
@@ -164,8 +165,15 @@ let zoomLevel = 1;
 const ZOOM_MIN = 0.6, ZOOM_MAX = 2, ZOOM_STEP = 0.1;
 let zoomStatusTimer = null;
 function renderZoom() {
-  document.documentElement.style.setProperty('--z', String(zoomLevel));
+  const root = document.documentElement;
+  root.style.setProperty('--z', String(zoomLevel));
+  // Scale the 760px measure with the type, but cap at 85% of the viewport so
+  // the editor never runs edge-to-edge. clientWidth excludes the scrollbar.
+  const cap = (root.clientWidth || window.innerWidth) * 0.85;
+  root.style.setProperty('--sheet-max',
+    Math.round(Math.min(cap, 760 * zoomLevel)) + 'px');
 }
+window.addEventListener('resize', renderZoom);
 function setZoom(z, notify) {
   zoomLevel = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
   renderZoom();
@@ -604,6 +612,7 @@ if (!NATIVE) {
   doc.innerHTML = '<div id="empty"><b>Marko</b><br>⌘O to open a .md file.</div>'; updateInfo();
 }
 resetHistory();
+renderZoom();
 </script>
 </body>
 </html>

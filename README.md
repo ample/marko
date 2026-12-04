@@ -6,6 +6,8 @@ Xcode project, no Electron, no Rust.
 
 - Cmd/Ctrl+`+` zooms document type in, Cmd/Ctrl+`-` out, Cmd/Ctrl+`0` resets; zoom persists across launches.
 
+- The reading column widens as you zoom in, capped at 85% of the window width.
+
 ## Features
 
 - GFM pipe tables render as real tables and round-trip back to Markdown.
