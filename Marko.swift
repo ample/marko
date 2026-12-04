@@ -164,8 +164,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
               ' | zoom=' + getComputedStyle(document.documentElement).getPropertyValue('--z').trim() +
               ' | sheetW=' + Math.round(document.querySelector('#sheet').getBoundingClientRect().width) +
               ' | winW=' + document.documentElement.clientWidth +
-              ' | emptyHidden=' + document.querySelector('#empty').hidden +
-              ' | brand=' + (!!document.querySelector('#empty img.brand')) +
+              ' | cur=' + cur + ' | timer=' + (saveTimer !== null) +
               ' | focused=' + (document.activeElement === document.querySelector('#doc'))}); true
             """)
         }
@@ -201,8 +200,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
             self.eval("""
             (function(){
               window.webkit.messageHandlers.native.postMessage({type:'log',
-                text:'AFTER SAVE title=' + document.title + ' dirty=' + window.Native.isDirty() +
-                     ' emptyHidden=' + document.querySelector('#empty').hidden});
+                text:'AFTER SAVE title=' + document.title + ' dirty=' + window.Native.isDirty()});
               // Exercise the Markdown list input rule inside the real WKWebView.
               const p = document.createElement('p');
               p.appendChild(document.createTextNode('*'));
