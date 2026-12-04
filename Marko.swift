@@ -37,7 +37,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         DispatchQueue.main.async { [weak self] in
             guard let doc = self?.doc else { return }
             switch t {
-            case "open":    doc.owner?.openDocument()          // always a NEW window
+            case "new":     doc.owner?.newDocument()
+            case "open":    doc.owner?.openDocument()          // fills blank or opens new window
             case "save":    doc.writeActive(markdown: markdown)
             case "saveAs":  doc.saveAs(markdown: markdown)
             case "reload":  doc.reload()
@@ -136,6 +137,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
     }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        let isNew = initialFile == nil
         applyAppearance()
         webReady = true
         let z = UserDefaults.standard.object(forKey: "MarkoZoomLevel") as? Double ?? 1.0
@@ -145,6 +147,10 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         if let u = initialFile {
             initialFile = nil
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.open(u) }
+        } else if isNew {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.eval("window.Native.focus(); true")
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self = self else { return }
@@ -157,7 +163,10 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
               ' | theme=' + document.documentElement.dataset.theme +
               ' | zoom=' + getComputedStyle(document.documentElement).getPropertyValue('--z').trim() +
               ' | sheetW=' + Math.round(document.querySelector('#sheet').getBoundingClientRect().width) +
-              ' | winW=' + document.documentElement.clientWidth}); true
+              ' | winW=' + document.documentElement.clientWidth +
+              ' | emptyHidden=' + document.querySelector('#empty').hidden +
+              ' | brand=' + (!!document.querySelector('#empty img.brand')) +
+              ' | focused=' + (document.activeElement === document.querySelector('#doc'))}); true
             """)
         }
         if wantsSelfTest { scheduleSelfTest() }
@@ -166,19 +175,32 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
     func scheduleSelfTest() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
             guard let self = self else { return }
-            self.eval("""
-            (function(){
-              const h = document.querySelector('h1') || document.querySelector('p');
-              const r = document.createRange(); r.selectNodeContents(h); r.collapse(false);
-              const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
-              document.execCommand('insertText', false, ' SELFTEST');
-              window.webkit.messageHandlers.native.postMessage({type:'log',
-                text:'SELFTEST edited head=' + JSON.stringify(window.__getMarkdown().slice(0,90))});
-              window.__nativeSave();
-            })(); true
-            """)
+            if self.currentURL == nil {
+                // New/untitled document: exercise the save chain without a GUI
+                // panel. WKWebView rejects synthetic DOM edits when the session
+                // is locked, so the JS editing+serialization path is covered by
+                // the browser smoke test instead.
+                debugLog("SELFTEST new-document path (no panel)")
+                self.writeActive(markdown: "SELFTEST NEWFILE\n")
+            } else {
+                self.eval("""
+                (function(){
+                  const h = document.querySelector('h1') || document.querySelector('p');
+                  const r = document.createRange(); r.selectNodeContents(h); r.collapse(false);
+                  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+                  document.execCommand('insertText', false, ' SELFTEST');
+                  window.webkit.messageHandlers.native.postMessage({type:'log',
+                    text:'SELFTEST edited head=' + JSON.stringify(window.__getMarkdown().slice(0,90))});
+                  window.__nativeSave();
+                })(); true
+                """)
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            guard let self = self else { return }
+            self.eval("window.webkit.messageHandlers.native.postMessage({type:'log', text:'AFTER SAVE title=' + document.title + ' dirty=' + window.Native.isDirty() + ' emptyHidden=' + document.querySelector('#empty').hidden}); true")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
             guard let self = self else { return }
             let p2 = NSHomeDirectory() + "/Workspace/markdown-editor/sample.md"
             self.open(URL(fileURLWithPath: p2))
@@ -226,7 +248,17 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
     func closeDocument()  { window.performClose(nil) }
 
     func writeActive(markdown: String) {
-        guard let u = currentURL else { saveAs(markdown: markdown); return }
+        guard let u = currentURL else {
+            debugLog("SAVEAS bytes=\(markdown.utf8.count) head=\(markdown.prefix(50))")
+            if owner?.selftest == true {
+                // Deterministic new-file path for --selftest (no GUI panel needed).
+                write(markdown, to: URL(fileURLWithPath: NSHomeDirectory() +
+                    "/Workspace/markdown-editor/.test-newfile-selftest.md"))
+            } else {
+                saveAs(markdown: markdown)
+            }
+            return
+        }
         write(markdown, to: u)
     }
 
@@ -248,7 +280,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
             window.representedURL = u
             window.isDocumentEdited = false
             openedModificationDate = modDate(u)
-            eval("Native.markSaved()")
+            eval("Native.markSaved(\(jsLiteral(u.path)), \(jsLiteral(text)))")
             debugLog("SWIFT WRITE OK: \(u.lastPathComponent) bytes=\(text.utf8.count)")
         } catch { alert("Save failed: \(error.localizedDescription)") }
     }

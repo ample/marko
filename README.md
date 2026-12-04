@@ -10,6 +10,9 @@ Xcode project, no Electron, no Rust.
 
 ## Features
 
+- ⌘N / File > New starts a real untitled document; ⌘S saves it, ⌘O opens an existing file.
+
+
 - Multiple documents in separate windows (Cmd+N / Cmd+O); drag the empty band above the text to move a window.
 
 
