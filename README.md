@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="site/marko-mark.png" width="150" alt="Marko — a smiling Markdown document">
+</p>
+
 # Marko
 
 A tiny, focused macOS Markdown editor: one rendered column, in-place styled

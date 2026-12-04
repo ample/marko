@@ -20,6 +20,10 @@ The only Ample reference is a single small line in the footer.
 - `marko-window.png` — a real screenshot of the app window, copied from
   `../preview-native.png`. It is deliberately renamed because the repo's
   `.gitignore` excludes `preview-*.png`.
+- `og-card.png` — 1200x630 social share image for link unfurls, built from the
+  brand mark. Referenced by the `og:image` / `twitter:image` tags.
+- `favicon.png` (256), `favicon-32.png` (32), `apple-touch-icon.png` (180) —
+  the mark on a dark squircle, generated from `marko-mark.png`.
 
 The only remote dependency is the optional Plus Jakarta Sans web font from
 Google Fonts; everything degrades cleanly to system fonts offline.
@@ -40,3 +44,9 @@ All outbound links assume the repo is public at
 `https://github.com/ample/marko` and that the DMG is attached to the latest
 GitHub Release (currently `v1.4.1` / `Marko-1.4.1.dmg`). Update the version
 strings in `index.html` when cutting a new release.
+
+**Canonical URL — confirm before launching.** `og:url`, `og:image`, the canonical
+link and the Twitter tags currently assume the site is served at
+`https://marko.ample.co/`. Open Graph image URLs must be absolute, so if the site
+deploys anywhere else, replace every occurrence of that base URL in `index.html`.
+The icon and share-image file paths themselves are relative and will still resolve.
