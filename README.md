@@ -10,6 +10,9 @@ Xcode project, no Electron, no Rust.
 
 ## Features
 
+- Multiple documents in separate windows (Cmd+N / Cmd+O); drag the empty band above the text to move a window.
+
+
 - GFM pipe tables render as real tables and round-trip back to Markdown.
 - Cmd/Ctrl+Z walks a snapshot history back through successive edits; Cmd+Shift+Z or Ctrl+Y redoes.
 - In-place styled editing: zero layout shift, no raw `**` or `##` on screen.

@@ -10,183 +10,122 @@ private func modDate(_ u: URL) -> Date? {
     (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
 }
 
+private func debugLog(_ line: String) {
+    let path = "/tmp/marko-debug.log"
+    let prior = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    try? (prior + "\(Date()): " + line + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+}
+
+// With .fullSizeContentView the webview covers the hidden titlebar and eats
+// mouse-downs, leaving nothing to grab. This clear strip lives in the empty
+// band above the document and turns a drag there into a window drag.
+final class DragStrip: NSView {
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { window?.zoom(nil); return }
+        window?.performDrag(with: event)
+    }
+    override var acceptsFirstResponder: Bool { false }
+}
+
 final class Bridge: NSObject, WKScriptMessageHandler {
-    weak var app: AppDelegate?
-    init(app: AppDelegate) { self.app = app }
+    weak var doc: MarkoWindow?
+    init(doc: MarkoWindow) { self.doc = doc }
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let d = m.body as? [String: Any], let t = d["type"] as? String else { return }
         let markdown = d["markdown"] as? String ?? ""
         DispatchQueue.main.async { [weak self] in
-            guard let a = self?.app else { return }
+            guard let doc = self?.doc else { return }
             switch t {
-            case "open":          a.openDocument()
-            case "save":          a.writeActive(markdown: markdown)
-            case "saveAs":        a.saveAs(markdown: markdown)
-            case "reload":        a.reload()
-            case "changed":       a.window?.isDocumentEdited = true
+            case "open":    doc.owner?.openDocument()          // always a NEW window
+            case "save":    doc.writeActive(markdown: markdown)
+            case "saveAs":  doc.saveAs(markdown: markdown)
+            case "reload":  doc.reload()
+            case "changed": doc.window.isDocumentEdited = true
             case "zoom":
                 if let z = d["level"] as? Double {
                     UserDefaults.standard.set(z, forKey: "MarkoZoomLevel")
                 }
-            case "log":
-                let line = "\(Date()): \(d["text"] ?? "")\n"
-                let path = "/tmp/marko-debug.log"
-                let prior = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-                try? (prior + line).write(toFile: path, atomically: true, encoding: .utf8)
+            case "log":     debugLog(String(describing: d["text"] ?? ""))
             default: break
             }
         }
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate {
+// One controller per window: its own webview, file, dirty flag and edit history.
+final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
     var window: NSWindow!
     var web: WKWebView!
+    var bridge: Bridge!
+    weak var owner: AppDelegate?
+    var onClose: (() -> Void)?
     var currentURL: URL?
     var openedModificationDate: Date?
-    var launchPath: String?
-    var selftest = false
+    var initialFile: URL?
     var webReady = false
-    var pendingOpenPath: String?
+    var wantsSelfTest = false
+    var stagger = 0
 
-    // MARK: - lifecycle
-    func applicationDidFinishLaunching(_ n: Notification) {
-        launchPath = CommandLine.arguments.dropFirst().first
-            .flatMap { $0.hasPrefix("/") ? $0 : nil }
-        selftest = CommandLine.arguments.contains("--selftest")
-        buildMenu()
+    init(owner: AppDelegate, initialFile: URL?, selfTest: Bool = false, stagger: Int = 0) {
+        super.init()
+        self.owner = owner
+        self.initialFile = initialFile
+        self.wantsSelfTest = selfTest
+        self.stagger = stagger
         buildWindow()
         loadHTML()
-        observeAppearance()
-        NSApp.activate(ignoringOtherApps: true)
-        dumpMenus()
     }
-
-    private func dumpMenus() {
-        var s = ""
-        NSApp.mainMenu?.items.forEach { mi in
-            s += "[\(mi.title)] "
-            mi.submenu?.items.forEach { sub in
-                s += "{\(sub.title)=\(sub.keyEquivalent)} "
-            }
-            s += "\n"
-        }
-        let path = "/tmp/marko-debug.log"
-        let prior = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        try? (prior + "ARGS: \(CommandLine.arguments)\nMENUS:\n" + s + "\n").write(toFile: path, atomically: true, encoding: .utf8)
-    }
-
-    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
-
-    // Finder "Open With" / double-click a .md file.
-    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
-        if webReady { open(URL(fileURLWithPath: filename)) }
-        else { pendingOpenPath = filename }
-        return true
-    }
-
-    // MARK: - menu
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector?,
-                     _ key: String, _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) {
-        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        i.keyEquivalentModifierMask = mods
-        i.target = target
-        menu.addItem(i)
-    }
-
-    func buildMenu() {
-        let main = NSMenu()
-
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        add(appMenu, "About Marko", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", target: NSApp)
-        appMenu.addItem(.separator())
-        add(appMenu, "Quit Marko", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
-        appItem.submenu = appMenu
-        main.addItem(appItem)
-
-        let fileItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "File")
-        add(fileMenu, "Open…", #selector(openDocument), "o", target: self)
-        add(fileMenu, "Save", #selector(saveDocument), "s", target: self)
-        add(fileMenu, "Save As…", #selector(saveAsDocument), "s", [.command, .shift], target: self)
-        add(fileMenu, "Reload from Disk", #selector(reloadDocument), "r", target: self)
-        fileMenu.addItem(.separator())
-        add(fileMenu, "Close", #selector(closeDocument), "w", target: self)
-        fileItem.submenu = fileMenu
-        main.addItem(fileItem)
-
-        let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Edit")
-        // The editor owns a snapshot history; native UndoManager does not see our
-        // serialized edits, so route the menu through the same undo()/redo().
-        add(editMenu, "Undo", #selector(undoEdit), "z", target: self)
-        add(editMenu, "Redo", #selector(redoEdit), "z", [.command, .shift], target: self)
-        editMenu.addItem(.separator())
-        add(editMenu, "Cut", #selector(NSText.cut(_:)), "x")
-        add(editMenu, "Copy", #selector(NSText.copy(_:)), "c")
-        add(editMenu, "Paste", #selector(NSText.paste(_:)), "v")
-        add(editMenu, "Select All", #selector(NSText.selectAll(_:)), "a")
-        editMenu.addItem(.separator())
-        add(editMenu, "Bold", #selector(formatBold), "b", target: self)
-        add(editMenu, "Italic", #selector(formatItalic), "i", target: self)
-        editItem.submenu = editMenu
-        main.addItem(editItem)
-
-        let viewItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "View")
-        add(viewMenu, "Toggle Light / Dark", #selector(toggleTheme), "d", target: self)
-        // No key equivalents: the shortcuts are handled in JS so menu clicks and
-        // Cmd+/- never double-apply a step.
-        add(viewMenu, "Zoom In", #selector(zoomInEdit), "", target: self)
-        add(viewMenu, "Zoom Out", #selector(zoomOutEdit), "", target: self)
-        add(viewMenu, "Actual Size", #selector(zoomResetEdit), "", target: self)
-        viewItem.submenu = viewMenu
-        main.addItem(viewItem)
-
-        NSApp.mainMenu = main
-    }
-
-    // Menu Undo/Redo target the editor's own snapshot history, not WKWebView's
-    // native UndoManager (which cannot see edits we serialize ourselves).
-    @objc func undoEdit() { eval("undo(); true;") }
-    @objc func redoEdit() { eval("redo(); true;") }
-
-    @objc func zoomInEdit()     { eval("zoomIn(); true;") }
-    @objc func zoomOutEdit()    { eval("zoomOut(); true;") }
-    @objc func zoomResetEdit()  { eval("zoomReset(); true;") }
 
     // MARK: - window
+
     func buildWindow() {
         let r = NSRect(x: 0, y: 0, width: 1000, height: 720)
         window = NSWindow(contentRect: r,
-                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                           backing: .buffered, defer: false)
-        window.title = "Marko"
+            // No .fullSizeContentView: keep the (transparent, title-hidden) titlebar as a
+            // real frame region the window server drags natively.
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false)
+        window.title = initialFile?.lastPathComponent ?? "Untitled"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .white
         window.isOpaque = true
         window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
         window.delegate = self
         window.center()
+        let d = CGFloat(stagger * 28)
+        window.setFrameOrigin(NSPoint(x: window.frame.origin.x + d, y: window.frame.origin.y - d))
         window.makeKeyAndOrderFront(nil)
 
         let cfg = WKWebViewConfiguration()
-        cfg.userContentController.add(Bridge(app: self), name: "native")
+        bridge = Bridge(doc: self)
+        cfg.userContentController.add(bridge, name: "native")
         web = WKWebView(frame: window.contentView!.bounds, configuration: cfg)
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
         window.contentView?.addSubview(web)
+
+        // Clear drag band: x=80 clears the traffic lights, the right-hand gap
+        // clears the floating pill toolbar. Document content starts at 78px.
+        let cv = window.contentView!
+        let w = max(120, cv.bounds.width - 330)
+        let strip = DragStrip(frame: NSRect(x: 80, y: cv.bounds.height - 34, width: w, height: 34))
+        strip.autoresizingMask = [.width, .minYMargin]
+        cv.addSubview(strip, positioned: .above, relativeTo: web)
+        // One-time structural proof that the drag band is the topmost hit target
+        // and that a real (non-fullSize) titlebar region exists above the content.
+        let probe = cv.hitTest(NSPoint(x: 200, y: cv.bounds.height - 16))
+        let probeName = probe.map { NSStringFromClass(type(of: $0)) } ?? "none"
+        debugLog("WINDOW created title=\(window.title) drag=\(NSStringFromRect(strip.frame)) movable=\(window.isMovableByWindowBackground) frameH=\(window.frame.height) contentH=\(cv.bounds.height) dragHit=\(probeName)")
     }
 
     func loadHTML() {
         var html = ""
         if let u = Bundle.main.url(forResource: "index", withExtension: "html"),
-           let s = try? String(contentsOf: u, encoding: .utf8) {
-            html = s
-        } else {
+           let s = try? String(contentsOf: u, encoding: .utf8) { html = s }
+        else {
             let p = NSHomeDirectory() + "/Workspace/markdown-editor/index.html"
             html = (try? String(contentsOfFile: p, encoding: .utf8)) ?? "<h1>index.html missing</h1>"
         }
@@ -197,18 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
         applyAppearance()
         webReady = true
-        // Restore the saved zoom after the inline script has defined window.Native.
-        let savedZoom = UserDefaults.standard.object(forKey: "MarkoZoomLevel") as? Double ?? 1.0
+        let z = UserDefaults.standard.object(forKey: "MarkoZoomLevel") as? Double ?? 1.0
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.eval("window.Native.setZoom(\(savedZoom)); true")
+            self?.eval("window.Native.setZoom(\(z)); true")
         }
-        let first = pendingOpenPath ?? launchPath
-        pendingOpenPath = nil
-        launchPath = nil
-        if let p = first {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                self?.open(URL(fileURLWithPath: p))
-            }
+        if let u = initialFile {
+            initialFile = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.open(u) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self = self else { return }
@@ -224,10 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               ' | winW=' + document.documentElement.clientWidth}); true
             """)
         }
-        if selftest { scheduleSelfTest() }
+        if wantsSelfTest { scheduleSelfTest() }
     }
 
-    // Deterministic native-path check: open -> edit -> save -> open another file.
     func scheduleSelfTest() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
             guard let self = self else { return }
@@ -251,29 +184,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
-    // MARK: - eval helper
     func eval(_ js: String) {
         web.evaluateJavaScript(js) { _, err in
-            if let e = err {
-                let path = "/tmp/marko-debug.log"
-                let prior = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-                try? (prior + "JSERROR: \(e.localizedDescription)\n")
-                    .write(toFile: path, atomically: true, encoding: .utf8)
-            }
+            if let e = err { debugLog("JSERROR: \(e.localizedDescription)") }
         }
     }
 
     // MARK: - file I/O
-    @objc func openDocument() {
-        let p = NSOpenPanel()
-        p.allowedFileTypes = ["md", "markdown"]
-        p.allowsMultipleSelection = false
-        p.canChooseDirectories = false
-        p.message = "Open a Markdown file"
-        p.beginSheetModal(for: window) { [weak self] r in
-            if r == .OK, let u = p.url { self?.open(u) }
-        }
-    }
 
     func open(_ u: URL) {
         guard let text = try? String(contentsOf: u, encoding: .utf8) else {
@@ -287,10 +204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         eval("Native.load(\(jsLiteral(u.path)), \(jsLiteral(text)))")
     }
 
-    @objc func saveDocument()  { eval("window.__nativeSave()") }
-    @objc func saveAsDocument() { eval("window.__nativeSaveAs()") }
-    @objc func reloadDocument() { reload() }
-    @objc func closeDocument()  { window.performClose(nil) }
+    func saveDocument()   { eval("window.__nativeSave()") }
+    func saveAsDocument() { eval("window.__nativeSaveAs()") }
+    func closeDocument()  { window.performClose(nil) }
 
     func writeActive(markdown: String) {
         guard let u = currentURL else { saveAs(markdown: markdown); return }
@@ -316,13 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             window.isDocumentEdited = false
             openedModificationDate = modDate(u)
             eval("Native.markSaved()")
-            let path = "/tmp/marko-debug.log"
-            let prior = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-            try? (prior + "SWIFT WRITE OK: \(u.lastPathComponent) bytes=\(text.utf8.count)\n")
-                .write(toFile: path, atomically: true, encoding: .utf8)
-        } catch {
-            alert("Save failed: \(error.localizedDescription)")
-        }
+            debugLog("SWIFT WRITE OK: \(u.lastPathComponent) bytes=\(text.utf8.count)")
+        } catch { alert("Save failed: \(error.localizedDescription)") }
     }
 
     func saveAs(markdown: String) {
@@ -354,22 +265,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     // MARK: - format / theme
-    @objc func formatBold()   { eval("(function(){doc.focus();fmt('bold');markChanged();})()") }
-    @objc func formatItalic() { eval("(function(){doc.focus();fmt('italic');markChanged();})()") }
-    @objc func toggleTheme()  { eval("Native.setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')") }
+
+    func formatBold()   { eval("(function(){doc.focus();fmt('bold');markChanged();})()") }
+    func formatItalic() { eval("(function(){doc.focus();fmt('italic');markChanged();})()") }
+    func toggleTheme()  { eval("Native.setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')") }
 
     func applyAppearance() {
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         eval("Native.setTheme(\(jsLiteral(dark ? "dark" : "light")))")
     }
-    func observeAppearance() {
-        DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(themeChanged),
-            name: NSNotification.Name("AppleInterfaceThemeChangedNotification"), object: nil)
-    }
-    @objc func themeChanged(_ n: Notification) { applyAppearance() }
 
     // MARK: - close / dirty
+
     func windowShouldClose(_ s: NSWindow) -> Bool {
         if s.isDocumentEdited {
             let a = NSAlert()
@@ -385,6 +292,184 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         return true
     }
+
+    func windowWillClose(_ n: Notification) { onClose?() }
+}
+
+// MARK: - application coordinator
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var docs: [MarkoWindow] = []
+    var pendingOpenPaths: [String] = []
+    var selftest = false
+
+    var active: MarkoWindow? {
+        let key = NSApp.keyWindow
+        return docs.first { $0.window === key } ?? docs.last
+    }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        selftest = CommandLine.arguments.contains("--selftest")
+        buildMenu()
+        observeAppearance()
+
+        let argPaths = CommandLine.arguments.dropFirst().filter { $0.hasPrefix("/") }
+        var paths = pendingOpenPaths + argPaths
+        pendingOpenPaths = []
+        var seen = Set<String>()
+        paths = paths.filter { seen.insert($0).inserted }
+
+        if paths.isEmpty {
+            newWindow(with: nil, selfTest: selftest)
+        } else {
+            for (i, p) in paths.enumerated() {
+                newWindow(with: URL(fileURLWithPath: p), selfTest: i == 0 && selftest)
+            }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        dumpMenus()
+    }
+
+    func newWindow(with url: URL?, selfTest: Bool = false) {
+        let d = MarkoWindow(owner: self, initialFile: url, selfTest: selfTest, stagger: docs.count)
+        d.onClose = { [weak self, weak d] in
+            guard let self = self, let d = d else { return }
+            self.docs.removeAll { $0 === d }
+        }
+        docs.append(d)
+    }
+
+    private func dumpMenus() {
+        var s = ""
+        NSApp.mainMenu?.items.forEach { mi in
+            s += "[\(mi.title)] "
+            mi.submenu?.items.forEach { sub in s += "{\(sub.title)=\(sub.keyEquivalent)} " }
+            s += "\n"
+        }
+        debugLog("ARGS: \(CommandLine.arguments)\nMENUS:\n" + s)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+
+    // Finder "Open With" / double-click a .md file.
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        if docs.isEmpty { pendingOpenPaths.append(filename) }
+        else { newWindow(with: URL(fileURLWithPath: filename)) }
+        return true
+    }
+
+    func application(_ sender: NSApplication, openFiles filenames: [String]) {
+        for f in filenames { _ = application(sender, openFile: f) }
+        sender.reply(toOpenOrPrint: .success)
+    }
+
+    // MARK: - menu
+
+    private func add(_ menu: NSMenu, _ title: String, _ action: Selector?,
+                     _ key: String, _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.keyEquivalentModifierMask = mods
+        i.target = target
+        menu.addItem(i)
+    }
+
+    func buildMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        add(appMenu, "About Marko", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", target: NSApp)
+        appMenu.addItem(.separator())
+        add(appMenu, "Quit Marko", #selector(NSApplication.terminate(_:)), "q", target: NSApp)
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        add(fileMenu, "New", #selector(newDocument), "n", target: self)
+        add(fileMenu, "Open…", #selector(openDocument), "o", target: self)
+        add(fileMenu, "Save", #selector(saveDocument), "s", target: self)
+        add(fileMenu, "Save As…", #selector(saveAsDocument), "s", [.command, .shift], target: self)
+        add(fileMenu, "Reload from Disk", #selector(reloadDocument), "r", target: self)
+        fileMenu.addItem(.separator())
+        add(fileMenu, "Close", #selector(closeDocument), "w", target: self)
+        fileItem.submenu = fileMenu
+        main.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        // Editor owns a snapshot history; native UndoManager can't see our edits.
+        add(editMenu, "Undo", #selector(undoEdit), "z", target: self)
+        add(editMenu, "Redo", #selector(redoEdit), "z", [.command, .shift], target: self)
+        editMenu.addItem(.separator())
+        add(editMenu, "Cut", #selector(NSText.cut(_:)), "x")
+        add(editMenu, "Copy", #selector(NSText.copy(_:)), "c")
+        add(editMenu, "Paste", #selector(NSText.paste(_:)), "v")
+        add(editMenu, "Select All", #selector(NSText.selectAll(_:)), "a")
+        editMenu.addItem(.separator())
+        add(editMenu, "Bold", #selector(formatBold), "b", target: self)
+        add(editMenu, "Italic", #selector(formatItalic), "i", target: self)
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        add(viewMenu, "Toggle Light / Dark", #selector(toggleTheme), "d", target: self)
+        // No key equivalents: shortcuts are handled in JS so clicks and
+        // Cmd+/- never double-apply a step.
+        add(viewMenu, "Zoom In", #selector(zoomInEdit), "", target: self)
+        add(viewMenu, "Zoom Out", #selector(zoomOutEdit), "", target: self)
+        add(viewMenu, "Actual Size", #selector(zoomResetEdit), "", target: self)
+        viewItem.submenu = viewMenu
+        main.addItem(viewItem)
+
+        // Setting NSApp.windowsMenu makes macOS append the open-window list,
+        // so each document is individually selectable.
+        let winItem = NSMenuItem()
+        let winMenu = NSMenu(title: "Window")
+        add(winMenu, "Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), "", target: NSApp)
+        winItem.submenu = winMenu
+        main.addItem(winItem)
+        NSApp.windowsMenu = winMenu
+
+        NSApp.mainMenu = main
+    }
+
+    @objc func newDocument() { newWindow(with: nil) }
+
+    @objc func openDocument() {
+        let p = NSOpenPanel()
+        p.allowedFileTypes = ["md", "markdown"]
+        p.allowsMultipleSelection = false
+        p.canChooseDirectories = false
+        p.message = "Open a Markdown file in a new window"
+        if let w = active?.window {
+            p.beginSheetModal(for: w) { [weak self] r in
+                if r == .OK, let u = p.url { self?.newWindow(with: u) }
+            }
+        } else if p.runModal() == .OK, let u = p.url { newWindow(with: u) }
+    }
+
+    @objc func saveDocument()   { active?.saveDocument() }
+    @objc func saveAsDocument() { active?.saveAsDocument() }
+    @objc func reloadDocument() { active?.reload() }
+    @objc func closeDocument()  { active?.closeDocument() }
+
+    @objc func undoEdit()        { active?.eval("undo(); true;") }
+    @objc func redoEdit()        { active?.eval("redo(); true;") }
+    @objc func zoomInEdit()      { active?.eval("zoomIn(); true;") }
+    @objc func zoomOutEdit()     { active?.eval("zoomOut(); true;") }
+    @objc func zoomResetEdit()   { active?.eval("zoomReset(); true;") }
+    @objc func formatBold()      { active?.formatBold() }
+    @objc func formatItalic()    { active?.formatItalic() }
+    @objc func toggleTheme()     { docs.forEach { $0.toggleTheme() } }
+
+    func observeAppearance() {
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(themeChanged),
+            name: NSNotification.Name("AppleInterfaceThemeChangedNotification"), object: nil)
+    }
+    @objc func themeChanged(_ n: Notification) { docs.forEach { $0.applyAppearance() } }
 }
 
 let app = NSApplication.shared
