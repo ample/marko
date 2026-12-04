@@ -3,16 +3,26 @@
 A self-contained static microsite for the Marko app. No build step, no package
 manager, no framework.
 
+## Brand
+
+The microsite has its **own** minimal identity, drawn from the Marko brand mark
+(`marko-mark.png`): a warm paper ground, deep midnight ink, a periwinkle accent
+(from the folded corner), generous rounding, and the `#` as a quiet motif. It is
+deliberately unrelated to the Blood, Sweat & Tokens / Ample brutalist system.
+The only Ample reference is a single small line in the footer.
+
 ## Files
 
-- `index.html` — the entire site: inline CSS, inline JS (copy-to-clipboard
-  buttons), and inline SVG for the Ample "a" mark and the Marko app icon.
+- `index.html` — the entire site: inline CSS and inline JS (copy-to-clipboard
+  buttons). No framework, no inline SVG logos.
+- `marko-mark.png` — the Marko brand mark (a smiling Markdown document). It has
+  a transparent background, so it sits on the dark hero tile and in the header.
 - `marko-window.png` — a real screenshot of the app window, copied from
   `../preview-native.png`. It is deliberately renamed because the repo's
   `.gitignore` excludes `preview-*.png`.
 
-The only remote dependency is the optional Space Mono web font from Google
-Fonts; everything degrades cleanly to system fonts offline.
+The only remote dependency is the optional Plus Jakarta Sans web font from
+Google Fonts; everything degrades cleanly to system fonts offline.
 
 ## Publishing
 
