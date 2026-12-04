@@ -16,9 +16,11 @@ only Ample reference is a single small line in the footer.
   buttons). No framework, no inline SVG logos.
 - `marko-mark.png` — the Marko brand mark (a smiling Markdown document). It has
   a transparent background, so it sits on the dark hero tile and in the header.
-- `marko-window.png` — a real screenshot of the app window, copied from
-  `../preview-native.png`. It is deliberately renamed because the repo's
-  `.gitignore` excludes `preview-*.png`.
+- `marko-window.png` / `marko-window-dark.png` — matched 1280x633 screenshots
+  of the editor in light and dark themes, copied from `../preview-light.png` and
+  `../preview-dark.png`. Renamed because `.gitignore` excludes `preview-*.png`.
+  `index.html` swaps between them with `<picture media="(prefers-color-scheme: dark)">`
+  so the site's dark mode shows the app's dark mode.
 - `og-card.png` — 1200x630 social share image for link unfurls, built from the
   brand mark. Referenced by the `og:image` / `twitter:image` tags.
 - `favicon.png` (256), `favicon-32.png` (32), `apple-touch-icon.png` (180) —
@@ -44,8 +46,8 @@ All outbound links assume the repo is public at
 GitHub Release (currently `v1.4.1` / `Marko-1.4.1.dmg`). Update the version
 strings in `index.html` when cutting a new release.
 
-**Canonical URL — confirm before launching.** `og:url`, `og:image`, the canonical
-link and the Twitter tags currently assume the site is served at
-`https://marko.ample.co/`. Open Graph image URLs must be absolute, so if the site
-deploys anywhere else, replace every occurrence of that base URL in `index.html`.
-The icon and share-image file paths themselves are relative and will still resolve.
+**Canonical URL.** `og:url`, `og:image`, the canonical link and the Twitter tags
+use the live Netlify host `https://ample-markdown-editor.netlify.app/`. Open Graph
+image URLs must be absolute, so if a custom domain is attached later, replace every
+occurrence of that base URL in `index.html`. The icon and share-image paths are
+relative and will still resolve.
