@@ -93,6 +93,12 @@ account with access to the repo. For a truly public download link:
 
 ## Runners
 
-Workflows use `macos-14` (Apple Silicon, Xcode preinstalled). The binary is
+Workflows use `macos-15` (Apple Silicon, Xcode preinstalled). The binary is
 universal, so the runner's architecture does not restrict the resulting DMG.
-Bump the runner label in both workflow files as GitHub retires images.
+
+**Pitfall:** requesting a retired runner label (e.g. `macos-14`) does NOT queue or
+error in the build — GitHub cancels the job within ~2s with zero steps and an
+empty `runner_name`. If a run shows `cancelled` with no steps, check the
+`runs-on` label first (`gh api repos/OWNER/REPO/actions/jobs/<id>` -> `labels`),
+then billing/plan limits. Bump the label in both workflow files as GitHub
+retires images.
