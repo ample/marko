@@ -48,5 +48,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Marko-ad-hoc-dmg
-          path: Marko.dmg
+          path: Marko-*.dmg
           if-no-files-found: error

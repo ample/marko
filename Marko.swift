@@ -115,9 +115,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
-        // nil target -> first responder = WKWebView, so contenteditable gets native undo/paste
-        add(editMenu, "Undo", #selector(UndoManager.undo), "z")
-        add(editMenu, "Redo", #selector(UndoManager.redo), "z", [.command, .shift])
+        // The editor owns a snapshot history; native UndoManager does not see our
+        // serialized edits, so route the menu through the same undo()/redo().
+        add(editMenu, "Undo", #selector(undoEdit), "z", target: self)
+        add(editMenu, "Redo", #selector(redoEdit), "z", [.command, .shift], target: self)
         editMenu.addItem(.separator())
         add(editMenu, "Cut", #selector(NSText.cut(_:)), "x")
         add(editMenu, "Copy", #selector(NSText.copy(_:)), "c")
@@ -137,6 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         NSApp.mainMenu = main
     }
+
+    // Menu Undo/Redo target the editor's own snapshot history, not WKWebView's
+    // native UndoManager (which cannot see edits we serialize ourselves).
+    @objc func undoEdit() { eval("undo(); true;") }
+    @objc func redoEdit() { eval("redo(); true;") }
 
     // MARK: - window
     func buildWindow() {

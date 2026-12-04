@@ -13,6 +13,11 @@ cd "$(dirname "$0")/.."
 : "${ASC_KEY_ID:?missing ASC_KEY_ID}"
 : "${ASC_ISSUER_ID:?missing ASC_ISSUER_ID}"
 
+if [[ -n "${MARKO_VERSION:-}" ]]; then V="$MARKO_VERSION"; else V="$(cat VERSION)"; fi
+V="${V#v}"
+export MARKO_VERSION="$V"
+DMG="Marko-${V}.dmg"
+
 WORK="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/marko-ci"
 mkdir -p "$WORK"
 KC="$WORK/build.keychain-db"
@@ -41,20 +46,20 @@ echo "==> Writing App Store Connect API key"
 print -r -- "$ASC_API_KEY_P8" | base64 --decode > "$P8"
 chmod 600 "$P8"
 
-echo "==> Building + signing Marko.app and Marko.dmg"
+echo "==> Building + signing Marko.app and $DMG"
 export SIGN_IDENTITY
 ./build.sh
 ./package.sh
 
 echo "==> Notarizing + stapling the DMG"
-xcrun notarytool submit "Marko.dmg" \
+xcrun notarytool submit "$DMG" \
     --key "$P8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" \
     --wait --timeout "30m"
-xcrun stapler staple "Marko.dmg"
-xcrun stapler validate "Marko.dmg"
+xcrun stapler staple "$DMG"
+xcrun stapler validate "$DMG"
 
 echo "==> Independent verification (this is what 'installs with ease' means)"
-spctl -a -vv -t install "Marko.dmg"
+spctl -a -vv -t install "$DMG"
 codesign --verify --deep --strict --verbose=2 "Marko.app"
 spctl -a -vv -t exec "Marko.app"
 

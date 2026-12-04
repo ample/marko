@@ -8,9 +8,15 @@ APP="Marko.app"
 DEPLOY="12.0"
 ENT="Marko.entitlements"
 TMP="${TMPDIR:-/tmp}"
+# Version comes from the release tag (MARKO_VERSION) or the checked-in VERSION file.
+if [[ -n "${MARKO_VERSION:-}" ]]; then V="$MARKO_VERSION"; else V="$(cat VERSION)"; fi
+V="${V#v}"
+export MARKO_VERSION="$V"
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$V" "$APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$V" "$APP/Contents/Info.plist"
 cp index.html Marko.icns "$APP/Contents/Resources/"
 
 COMMON=(-swift-version 5 -O Marko.swift -framework Cocoa -framework WebKit)
@@ -29,4 +35,4 @@ else
   echo "Signed ad-hoc (local use only; set SIGN_IDENTITY for distribution)"
 fi
 codesign --verify --deep --strict --verbose=1 "$APP"
-echo "Built: $PWD/$APP  [$(lipo -archs "$APP/Contents/MacOS/Marko")]"
+echo "Built: $PWD/$APP  [$(lipo -archs "$APP/Contents/MacOS/Marko")]  v$V"

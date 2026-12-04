@@ -6,7 +6,10 @@
 set -e
 cd "$(dirname "$0")"
 APP="Marko.app"
-DMG="Marko.dmg"
+if [[ -n "${MARKO_VERSION:-}" ]]; then V="$MARKO_VERSION"; else V="$(cat VERSION)"; fi
+V="${V#v}"
+export MARKO_VERSION="$V"
+DMG="Marko-${V}.dmg"
 ID="Developer ID Application: Taylor MacDonald (5QB5JZB2EN)"
 
 ./build.sh

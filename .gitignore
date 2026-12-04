@@ -16,3 +16,9 @@ marko-icon-1024.png
 # One-off demo/test content
 demo.md
 selftest.md
+
+# transient browser verification fixtures
+.test-*.md
+
+# superseded Bear Cub-era icon
+BearCub.icns

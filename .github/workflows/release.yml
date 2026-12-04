@@ -22,8 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Derive version from the release tag
+        id: ver
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
       - name: Build, sign, notarize, staple, verify
         env:
+          MARKO_VERSION: ${{ steps.ver.outputs.version }}
           SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -40,14 +47,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Marko-dmg
-          path: Marko.dmg
+          path: Marko-${{ steps.ver.outputs.version }}.dmg
           if-no-files-found: warn
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          MARKO_VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          gh release create "$TAG" Marko.dmg \
+          gh release create "$TAG" "Marko-${MARKO_VERSION}.dmg" \
             --title "Marko $TAG" \
             --generate-notes

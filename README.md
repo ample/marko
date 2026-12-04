@@ -4,11 +4,17 @@ A tiny, focused macOS Markdown editor: one rendered column, in-place styled
 editing, native Open/Save/Close. AppKit + WKWebView, built with `swiftc` — no
 Xcode project, no Electron, no Rust.
 
+## Features
+
+- GFM pipe tables render as real tables and round-trip back to Markdown.
+- Cmd/Ctrl+Z walks a snapshot history back through successive edits; Cmd+Shift+Z or Ctrl+Y redoes.
+- In-place styled editing: zero layout shift, no raw `**` or `##` on screen.
+
 ## Build locally
 
 ```bash
 ./build.sh      # universal (arm64 + x86_64) Marko.app, ad-hoc signed
-./package.sh    # Marko.dmg (drag to Applications)
+./package.sh    # Marko-<VERSION>.dmg (drag to Applications)
 open Marko.app
 ```
 
@@ -22,13 +28,13 @@ block them on another computer. That is what CI is for.
 - `.github/workflows/release.yml` — on a `v*` tag: imports a Developer ID cert
   into a throwaway keychain, signs with hardened runtime + secure timestamp,
   notarizes and staples the DMG, checks Gatekeeper, and publishes a Release
-  with `Marko.dmg` attached.
+  with `Marko-<version>.dmg` attached.
 
 See [docs/RELEASING.md](docs/RELEASING.md) for the exact secrets, how to export
 them, and how to cut a release.
 
 ## Install from a release
 
-Download `Marko.dmg` from the GitHub Release, open it, drag **Marko** into
+Download `Marko-<version>.dmg` from the GitHub Release, open it, drag **Marko** into
 Applications, launch. Gatekeeper accepts it because it is Developer ID signed
 and notarized.

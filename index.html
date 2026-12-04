@@ -30,6 +30,12 @@
   #doc:focus { outline:none; }
   #doc ::selection { background:rgba(217,83,79,.18); }
   #doc h1,#doc h2,#doc h3,#doc h4 { color:var(--strong); margin:1.6em 0 .5em; line-height:1.25; font-weight:700; letter-spacing:-.015em; }
+  #doc table { border-collapse:collapse; width:100%; margin:0 0 1.05em; font-size:14px; line-height:1.5; }
+  #doc th, #doc td { border:1px solid var(--line); padding:6px 10px; vertical-align:top; }
+  #doc th { background:var(--code); color:var(--strong); font-weight:650; text-align:left; }
+  #doc th[align=center], #doc td[align=center] { text-align:center; }
+  #doc th[align=right],  #doc td[align=right]  { text-align:right; }
+  #doc table code { font-size:12px; }
   #doc h1 { font-size:30px; margin-top:0; letter-spacing:-.025em; }
   #doc h2 { font-size:21px; }
   #doc h3 { font-size:17px; }
@@ -53,18 +59,21 @@
   #empty b { color:var(--strong); font-weight:600; }
   /* floating pill toolbar, upper right */
   #pill {
-    position:fixed; top:16px; right:18px; z-index:20; display:flex; align-items:center; gap:1px;
-    padding:4px; border:1px solid var(--line); border-radius:999px;
+    position:fixed; top:14px; right:16px; z-index:20; display:flex; align-items:center; gap:0;
+    padding:3px; border:1px solid var(--line); border-radius:999px;
     background:var(--panel); box-shadow:var(--shadow);
     backdrop-filter:saturate(180%) blur(12px);
   }
-  #pill button { width:32px; height:30px; border:0; border-radius:999px; background:transparent;
-    color:var(--fg); font-size:14px; cursor:pointer; padding:0; line-height:1; }
+  #pill button { width:25px; height:25px; border:0; border-radius:999px; background:transparent;
+    color:var(--fg); font-size:12px; cursor:pointer; padding:0; line-height:1;
+    display:flex; align-items:center; justify-content:center; }
+  #pill button svg { width:13px; height:13px; display:block; fill:none; stroke:currentColor;
+    stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
   #pill button:hover { background:var(--code); color:var(--strong); }
   #pill button.on { background:var(--accent); color:#fff; }
-  #pill .sep { width:1px; height:18px; background:var(--line); margin:0 4px; }
+  #pill .sep { width:1px; height:13px; background:var(--line); margin:0 3px; }
   #pill .b { font-weight:700; } #pill .i { font-style:italic; font-family:Georgia,serif; }
-  .panel { position:fixed; top:58px; right:18px; z-index:21; width:290px;
+  .panel { position:fixed; top:50px; right:18px; z-index:21; width:290px;
     background:var(--panel); border:1px solid var(--line); border-radius:14px;
     box-shadow:var(--shadow); padding:14px; font-size:13px; }
   .panel h4 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); }
@@ -79,7 +88,7 @@
   .panel .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
   .panel .grid button { margin:0; }
   #status { position:fixed; left:18px; bottom:14px; font-size:12px; color:var(--muted); pointer-events:none; z-index:20; }
-  #linkBox { position:fixed; top:58px; right:18px; z-index:25; width:290px;
+  #linkBox { position:fixed; top:50px; right:18px; z-index:25; width:290px;
     background:var(--panel); border:1px solid var(--line); border-radius:14px;
     box-shadow:var(--shadow); padding:14px; font-size:13px; }
   @media (max-width:640px) { #sheet { padding:64px 22px 160px; } #doc h1 { font-size:26px; } }
@@ -97,7 +106,7 @@
   <button data-act="h" title="Heading">H</button>
   <button data-act="ul" title="List">&#9776;</button>
   <button data-act="code" title="Inline code">&lt;/&gt;</button>
-  <button data-act="link" title="Link">&#128279;</button>
+  <button data-act="link" title="Link" aria-label="Link"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l2.1-2.1a2.8 2.8 0 0 0-4-4L7.7 4.3"/><path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.3 8.7a2.8 2.8 0 0 0 4 4l1-1"/></svg></button>
   <span class="sep"></span>
   <button id="mInfo" title="Document info">&#8505;</button>
   <button id="mMore" title="More">&#8942;</button>
@@ -168,6 +177,30 @@ function inline(s) {
   h = h.replace(/\u0001(\d+)\u0001/g, (_,i) => codes[+i]);
   return h;
 }
+function splitTableRow(L) {
+  let s = L.trim();
+  if (s.charAt(0) === '|') s = s.slice(1);
+  if (s.charAt(s.length - 1) === '|') s = s.slice(0, -1);
+  const cells = []; let buf = '';
+  for (let k = 0; k < s.length; k++) {
+    const c = s[k];
+    if (c === '|') { cells.push(buf.trim()); buf = ''; continue; }
+    buf += c;
+  }
+  cells.push(buf.trim());
+  return cells;
+}
+function tableAligns(L) {
+  if (L.indexOf('|') < 0 || !L.trim()) return null;
+  const cells = splitTableRow(L);
+  if (!cells.length) return null;
+  const a = cells.map(c => {
+    if (!/^:?-+:?$/.test(c)) return null;
+    const l = c.charAt(0) === ':', r = c.charAt(c.length - 1) === ':';
+    return r ? (l ? 'center' : 'right') : (l ? 'left' : '');
+  });
+  return a.some(x => x === null) ? null : a;
+}
 function isBlockStart(L) {
   return /^\s*$/.test(L) || /^\s{0,3}#{1,6}\s/.test(L) || /^\s*```/.test(L) ||
     /^\s*>/.test(L) || /^\s*([-*+]|\d+\.)\s+/.test(L) || /^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L);
@@ -182,6 +215,20 @@ function mdToHtml(src) {
       while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
       if (i < lines.length) i++;
       out.push('<pre'+(lang?' data-lang="'+esc(lang)+'"':'')+'><code>'+esc(buf.join('\n'))+'</code></pre>'); continue;
+    }
+    /* GFM pipe table: header row + delimiter row + body rows */
+    const sep = (i + 1 < lines.length) ? tableAligns(lines[i+1]) : null;
+    if (L.indexOf('|') >= 0 && sep) {
+      const head = splitTableRow(L), aligns = sep, n = aligns.length;
+      const rows = []; i += 2;
+      while (i < lines.length && lines[i].trim() !== '' && lines[i].indexOf('|') >= 0) {
+        rows.push(splitTableRow(lines[i])); i++;
+      }
+      const pad = r => { const c = r.slice(0, n); while (c.length < n) c.push(''); return c; };
+      const cell = (txt, tag, al) => '<'+tag+(al ? ' align="'+al+'"' : '')+'>'+inline(txt)+'</'+tag+'>';
+      let h = '<table><thead><tr>' + pad(head).map((c,k) => cell(c,'th',aligns[k])).join('') + '</tr></thead><tbody>';
+      rows.forEach(r => { h += '<tr>' + pad(r).map((c,k) => cell(c,'td',aligns[k])).join('') + '</tr>'; });
+      out.push(h + '</tbody></table>'); continue;
     }
     const hm = L.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
     if (hm) { const n = hm[1].length; out.push('<h'+n+'>'+inline(hm[2])+'</h'+n+'>'); i++; continue; }
@@ -246,6 +293,23 @@ function listMd(list, depth) {
   });
   return rows.join('\n');
 }
+function tableMd(el) {
+  const rowCells = tr => [...tr.children]
+    .filter(c => c.tagName === 'TH' || c.tagName === 'TD')
+    .map(c => inlineMd(c).replace(/\s+/g, ' ').trim()
+                  .split('|').join(String.fromCharCode(92) + '|'));
+  const rows = [...el.querySelectorAll('tr')].map(rowCells);
+  if (!rows.length) return '';
+  const n = rows[0].length;
+  let aligns = [...el.querySelectorAll('thead th')].map(th => {
+    const a = (th.getAttribute('align') || '').toLowerCase();
+    return a === 'center' ? ':---:' : a === 'right' ? '---:' : a === 'left' ? ':---' : '---';
+  });
+  while (aligns.length < n) aligns.push('---');
+  aligns = aligns.slice(0, n);
+  const line = cells => '| ' + cells.join(' | ') + ' |';
+  return [line(rows[0]), line(aligns), ...rows.slice(1).map(line)].join('\n');
+}
 function blockMd(el) {
   const t = el.tagName;
   if (/^H[1-6]$/.test(t)) return '#'.repeat(+t[1]) + ' ' + inlineMd(el);
@@ -253,6 +317,7 @@ function blockMd(el) {
   if (t === 'BLOCKQUOTE') return '> ' + inlineMd(el);
   if (t === 'PRE') return '```' + (el.getAttribute('data-lang')||'') + '\n' + el.textContent.replace(/\n$/,'') + '\n```';
   if (t === 'HR') return '---';
+  if (t === 'TABLE') return tableMd(el);
   return inlineMd(el);
 }
 /* contenteditable can split one emphasis run into adjacent identical elements
@@ -299,6 +364,7 @@ window.__getMarkdown = getMarkdown;
 function loadDoc(path, text, mtime) {
   cur = path; baseMtime = mtime; original = text; dirty = false; lastSaved = 'on disk';
   doc.innerHTML = text.trim() ? mdToHtml(text) : '';
+  resetHistory();
   document.title = path ? path.split('/').pop() : 'Marko';
   status(''); updateInfo();
 }
@@ -308,6 +374,70 @@ function updateInfo() {
   $('#iChars').textContent = t.length;
   $('#iWords').textContent = (t.trim().match(/\S+/g) || []).length;
   $('#iSaved').textContent = lastSaved;
+}
+
+/* ---------- undo / redo: snapshot the rendered DOM, never the raw source ---------- */
+let undoStack = [], redoStack = [], histTimer = null;
+const HISTORY_MAX = 200;
+function caretOffset() {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.anchorNode || !doc.contains(s.anchorNode)) return null;
+  const r = s.getRangeAt(0).cloneRange();
+  const pre = r.cloneRange();
+  pre.selectNodeContents(doc); pre.setEnd(r.endContainer, r.endOffset);
+  return pre.toString().length;
+}
+function restoreCaret(pos) {
+  if (pos == null) return;
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  let n, left = pos;
+  while ((n = walker.nextNode())) {
+    const len = n.nodeValue.length;
+    if (left <= len) {
+      const r = document.createRange(); r.setStart(n, left); r.collapse(true);
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return;
+    }
+    left -= len;
+  }
+  const r = document.createRange(); r.selectNodeContents(doc); r.collapse(false);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function snapshot() { return { html: doc.innerHTML, caret: caretOffset() }; }
+function resetHistory() {
+  clearTimeout(histTimer);
+  undoStack = [snapshot()]; redoStack = [];
+}
+function pushHistory() {
+  const s = snapshot();
+  const last = undoStack[undoStack.length - 1];
+  if (last && last.html === s.html) return;
+  undoStack.push(s);
+  if (undoStack.length > HISTORY_MAX) undoStack.shift();
+  redoStack = [];
+}
+function scheduleHistory() {
+  clearTimeout(histTimer);
+  histTimer = setTimeout(pushHistory, 350);
+}
+function applyState(st) {
+  if (!st) return;
+  doc.focus();
+  doc.innerHTML = st.html;
+  restoreCaret(st.caret);
+  markChanged();
+}
+function undo() {
+  clearTimeout(histTimer);
+  pushHistory();                 // flush a pending (not yet timed) edit
+  if (undoStack.length < 2) return;
+  redoStack.push(undoStack.pop());
+  applyState(undoStack[undoStack.length - 1]);
+}
+function redo() {
+  if (!redoStack.length) return;
+  const st = redoStack.pop();
+  undoStack.push(st);
+  applyState(st);
 }
 
 /* ---------- formatting (applied to the rendered DOM, never to source) ---------- */
@@ -343,7 +473,7 @@ $('#linkApply').onclick = () => {
   const u = $('#linkUrl').value.trim();
   if (u && pendingLinkRange) {
     const s = window.getSelection(); s.removeAllRanges(); s.addRange(pendingLinkRange);
-    fmt('createLink', u); doc.focus(); markChanged();
+    fmt('createLink', u); doc.focus(); markChanged(); pushHistory();
   }
   $('#linkBox').hidden = true; pendingLinkRange = null;
 };
@@ -352,12 +482,12 @@ $('#linkCancel').onclick = () => { $('#linkBox').hidden = true; pendingLinkRange
 $('#pill').addEventListener('mousedown', e => e.preventDefault());
 $('#pill').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (acts[b.dataset.act]) { acts[b.dataset.act](); markChanged(); }
+  if (acts[b.dataset.act]) { acts[b.dataset.act](); markChanged(); pushHistory(); }
 });
 $('#pMore').addEventListener('mousedown', e => e.preventDefault());
 $('#pMore').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !b.dataset.act) return;
-  acts[b.dataset.act](); markChanged();
+  acts[b.dataset.act](); markChanged(); pushHistory();
 });
 function togglePanel(id) {
   const p = $('#'+id), was = p.hidden;
@@ -373,7 +503,7 @@ function markChanged() {
   if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'changed'});
   clearTimeout(saveTimer); status('Editing…'); saveTimer = setTimeout(save, 900);
 }
-doc.addEventListener('input', markChanged);
+doc.addEventListener('input', () => { markChanged(); scheduleHistory(); });
 doc.addEventListener('paste', e => {
   e.preventDefault();
   const t = (e.clipboardData || window.clipboardData).getData('text/plain');
@@ -416,8 +546,15 @@ $('#doSaveAs').onclick = nativeSaveAs;
 $('#doReload').onclick = () => { if (cur) { NATIVE ? window.webkit.messageHandlers.native.postMessage({type:'reload'}) : openPath(cur); } };
 $('#doTheme').onclick = toggleTheme;
 document.addEventListener('keydown', e => {
-  if ((e.metaKey||e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-});
+  const k = (e.key || '').toLowerCase(), mod = e.metaKey || e.ctrlKey;
+  const inField = /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') && !doc.contains(e.target);
+  if (mod && !inField && k === 'z') {
+    e.preventDefault(); e.stopPropagation();
+    e.shiftKey ? redo() : undo(); return;
+  }
+  if (mod && !inField && k === 'y') { e.preventDefault(); e.stopPropagation(); redo(); return; }
+  if (mod && k === 's') { e.preventDefault(); save(); }
+}, true);
 
 /* ---------- bridge surface for the native AppKit shell ---------- */
 window.Native = {
@@ -427,6 +564,7 @@ window.Native = {
     if (mtime !== undefined) baseMtime = mtime;
     status('Saved '+lastSaved); updateInfo(); },
   getMarkdown: getMarkdown,
+  undo: undo, redo: redo,
   focus: () => doc.focus(),
   isDirty: () => dirty
 };
@@ -439,6 +577,7 @@ if (!NATIVE) {
 } else {
   doc.innerHTML = '<div id="empty"><b>Marko</b><br>⌘O to open a .md file.</div>'; updateInfo();
 }
+resetHistory();
 </script>
 </body>
 </html>
