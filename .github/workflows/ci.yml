@@ -1,0 +1,52 @@
+name: CI
+
+# Build-only pipeline: no signing secrets required, runs on every push / PR.
+# Proves the universal bundle compiles and the DMG packages on a clean runner.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcode-select -p
+          xcrun --find notarytool
+          xcrun --find stapler
+
+      - name: Build (ad-hoc, no secrets)
+        run: |
+          chmod +x build.sh package.sh scripts/ci-release.sh
+          ./build.sh
+
+      - name: Verify bundle
+        run: |
+          codesign --verify --deep --strict --verbose=2 Marko.app
+          plutil -lint Marko.app/Contents/Info.plist
+          ARCHES="$(lipo -archs Marko.app/Contents/MacOS/Marko)"
+          echo "Architectures: $ARCHES"
+          grep -q arm64 <<< "$ARCHES"
+          grep -q x86_64 <<< "$ARCHES"
+          grep -q '<title>Marko</title>' Marko.app/Contents/Resources/index.html
+          test -f Marko.app/Contents/Resources/Marko.icns
+
+      - name: Package DMG
+        run: ./package.sh
+
+      - name: Upload ad-hoc DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Marko-ad-hoc-dmg
+          path: Marko.dmg
+          if-no-files-found: error

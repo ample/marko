@@ -1,0 +1,18 @@
+*.app/
+*.dmg
+*.cstemp
+*.iconset/
+history/
+preview-*.png
+.DS_Store
+
+# Local browser-prototype pairing token (generated at runtime by server.py)
+.token
+# Derived icon intermediates from earlier iterations
+icon-1024.png
+icon-source.svg
+icon.html
+marko-icon-1024.png
+# One-off demo/test content
+demo.md
+selftest.md

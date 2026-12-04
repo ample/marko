@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markdown</title>
+<style>
+  :root {
+    --bg:#ffffff; --fg:#374151; --strong:#111827; --muted:#8a8f98;
+    --accent:#d9534f; --line:#e6e7ea; --code:#f4f5f6; --panel:#ffffff;
+    --shadow:0 6px 24px rgba(0,0,0,.09);
+  }
+  html[data-theme="dark"] {
+    --bg:#1c1c1e; --fg:#d3d3d8; --strong:#f5f5f7; --muted:#8e8e93;
+    --accent:#ff6b61; --line:#343438; --code:#2a2a2e; --panel:#262628;
+    --shadow:0 6px 24px rgba(0,0,0,.45);
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html,body { margin:0; height:100%; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font:15px/1.65 -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  #stage { height:100vh; overflow-y:auto; overflow-x:hidden; }
+  #sheet { width:100%; max-width:760px; margin:0 auto; padding:78px 64px 200px; }
+  #doc { outline:none; }
+  #doc h1,#doc h2,#doc h3,#doc h4 { color:var(--strong); margin:1.6em 0 .5em; line-height:1.25; font-weight:700; letter-spacing:-.015em; }
+  #doc h1 { font-size:30px; margin-top:0; letter-spacing:-.025em; }
+  #doc h2 { font-size:21px; }
+  #doc h3 { font-size:17px; }
+  #doc h4 { font-size:15px; }
+  #doc p { margin:0 0 1.05em; }
+  #doc a { color:var(--accent); text-decoration:none; border-bottom:1px solid currentColor; }
+  #doc strong { color:var(--strong); font-weight:650; }
+  #doc em { font-style:italic; }
+  #doc del { opacity:.6; }
+  #doc ul,#doc ol { margin:0 0 1.05em; padding-left:1.5em; }
+  #doc li { margin:.22em 0; }
+  #doc li::marker { color:var(--accent); font-weight:700; }
+  #doc li input[type=checkbox] { margin-right:.5em; accent-color:var(--accent); }
+  #doc blockquote { margin:0 0 1.05em; padding:.1em 0 .1em 1.1em; border-left:3px solid var(--accent); color:var(--muted); }
+  #doc hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
+  #doc code { font:13px/1.5 ui-monospace, Menlo, monospace; background:var(--code); padding:2px 5px; border-radius:4px; }
+  #doc pre { background:var(--code); padding:14px 16px; border-radius:9px; overflow:auto; margin:0 0 1.05em; }
+  #doc pre code { background:none; padding:0; font-size:13px; }
+  #doc img { max-width:100%; }
+  #doc .blk { cursor:text; }
+  #empty { color:var(--muted); text-align:center; padding:26vh 0; line-height:1.8; }
+  #empty b { color:var(--strong); font-weight:600; }
+  #editor {
+    display:block; width:100%; min-height:60vh; overflow:hidden; resize:none;
+    border:0; outline:0; padding:0; background:transparent; color:var(--fg);
+    font:15px/1.65 -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+    -webkit-font-smoothing:antialiased; tab-size:2;
+  }
+  /* floating pill toolbar, upper right */
+  #pill {
+    position:fixed; top:16px; right:18px; z-index:20; display:flex; align-items:center; gap:1px;
+    padding:4px; border:1px solid var(--line); border-radius:999px;
+    background:var(--panel); box-shadow:var(--shadow);
+    backdrop-filter:saturate(180%) blur(12px);
+  }
+  #pill button {
+    width:32px; height:30px; border:0; border-radius:999px; background:transparent;
+    color:var(--fg); font-size:14px; cursor:pointer; padding:0; line-height:1;
+  }
+  #pill button:hover { background:var(--code); color:var(--strong); }
+  #pill button.on { background:var(--accent); color:#fff; }
+  #pill .sep { width:1px; height:18px; background:var(--line); margin:0 4px; }
+  #pill .b { font-weight:700; }
+  #pill .i { font-style:italic; font-family:Georgia,serif; }
+  .panel {
+    position:fixed; top:58px; right:18px; z-index:21; width:290px;
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    box-shadow:var(--shadow); padding:14px; font-size:13px;
+  }
+  .panel h4 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); }
+  .panel p { margin:5px 0; }
+  .panel k { color:var(--muted); }
+  .panel input {
+    width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
+    background:var(--bg); color:var(--fg); font:13px inherit; outline:none; margin-top:4px;
+  }
+  .panel .row { display:flex; gap:6px; margin-top:8px; }
+  .panel button {
+    flex:1; padding:7px 10px; border-radius:8px; border:1px solid var(--line);
+    background:var(--code); color:var(--fg); cursor:pointer; font:13px inherit;
+  }
+  .panel button:hover { color:var(--strong); }
+  .panel .wide { width:100%; margin-top:6px; }
+  #status {
+    position:fixed; left:18px; bottom:14px; font-size:12px; color:var(--muted);
+    pointer-events:none; z-index:20;
+  }
+  #conflict {
+    position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:30;
+    display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:12px;
+    background:var(--panel); border:1px solid var(--accent); box-shadow:var(--shadow); font-size:13px;
+  }
+  #conflict button { padding:5px 10px; border-radius:7px; border:1px solid var(--line); background:var(--code); color:var(--fg); cursor:pointer; }
+  @media (max-width:640px) {
+    #sheet { padding:64px 22px 160px; }
+    #doc h1 { font-size:26px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage"><div id="sheet">
+  <div id="doc"></div>
+  <textarea id="editor" spellcheck="true" hidden></textarea>
+</div></div>
+
+<div id="pill">
+  <button class="b" data-act="b" title="Bold">B</button>
+  <button class="i" data-act="i" title="Italic">I</button>
+  <button data-act="h" title="Heading">H</button>
+  <button data-act="ul" title="List">&#9776;</button>
+  <button data-act="code" title="Inline code">&lt;/&gt;</button>
+  <button data-act="link" title="Link">&#128279;</button>
+  <span class="sep"></span>
+  <button id="mEdit" title="Edit / Done (Esc)">&#9998;</button>
+  <button id="mInfo" title="Document info">&#8505;</button>
+  <button id="mMore" title="More">&#8942;</button>
+</div>
+
+<div class="panel" id="pInfo" hidden>
+  <h4>Document</h4>
+  <p id="iName">No file open</p>
+  <p><span class="k">Words</span> <span id="iWords">0</span> &nbsp; <span class="k">Characters</span> <span id="iChars">0</span></p>
+  <p><span class="k">Saved</span> <span id="iSaved">—</span></p>
+  <p><span class="k">Root</span> ~/Workspace</p>
+</div>
+
+<div class="panel" id="pMore" hidden>
+  <h4>Open a .md file</h4>
+  <input id="openPath" placeholder="factory/knowledge/engineering-insights.md" autocomplete="off">
+  <div class="row"><button id="doOpen">Open</button></div>
+  <button class="wide" id="doSave">Save now (⌘S)</button>
+  <button class="wide" id="doReload">Reload from disk</button>
+  <button class="wide" id="doTheme">Toggle light / dark</button>
+  <button class="wide" id="doMode">Edit / Done</button>
+</div>
+
+<div id="conflict" hidden>
+  <span>This file changed on disk since you opened it.</span>
+  <button id="cLoad">Load disk version</button>
+  <button id="cOverwrite">Overwrite with mine</button>
+</div>
+
+<div id="status"></div>
+
+<script>
+const TOKEN = '__TOKEN__';
+const H = {'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'};
+const $ = s => document.querySelector(s);
+let cur = null, baseMtime = 0, savedText = '', mode = 'render', saveTimer = null, lineStarts = [], lastSaved = '—';
+let pendingDisk = null;
+
+/* ---------- theme ---------- */
+const savedTheme = localStorage.getItem('mde-theme');
+document.documentElement.dataset.theme = savedTheme ||
+  (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+function toggleTheme() {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('mde-theme', t);
+}
+
+/* ---------- status ---------- */
+function status(s) { $('#status').textContent = s || ''; }
+function now() { return new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+
+/* ---------- markdown ---------- */
+function esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+          .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function safeUrl(u) {
+  return /^(https?:|mailto:|#|\/|\.\/|\.\.\/)/i.test(u.trim()) ? esc(u.trim()) : '#';
+}
+function inline(s) {
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (_,c) => { codes.push('<code>'+esc(c)+'</code>'); return '\u0001'+(codes.length-1)+'\u0001'; });
+  let h = esc(s);
+  h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_,a,u) => '<img alt="'+a+'" src="'+safeUrl(u)+'">');
+  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_,t,u) => '<a href="'+safeUrl(u)+'" target="_blank" rel="noopener">'+t+'</a>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  h = h.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  h = h.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  h = h.replace(/\u0001(\d+)\u0001/g, (_,i) => codes[+i]);
+  return h;
+}
+function isBlockStart(L) {
+  return /^\s*$/.test(L) || /^\s{0,3}#{1,6}\s/.test(L) || /^\s*```/.test(L) ||
+         /^\s*>/.test(L) || /^\s*([-*+]|\d+\.)\s+/.test(L) || /^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L);
+}
+function blocks(src) {
+  const lines = src.split('\n');
+  lineStarts = []; let off = 0;
+  for (let i=0;i<lines.length;i++) { lineStarts.push(off); off += lines[i].length + 1; }
+  const out = []; let i = 0;
+  while (i < lines.length) {
+    const L = lines[i], start = i;
+    if (/^\s*$/.test(L)) { i++; continue; }
+    if (/^\s*```/.test(L)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      out.push({line:start, html:'<pre data-line="'+start+'"><code>'+esc(buf.join('\n'))+'</code></pre>'});
+      continue;
+    }
+    const hm = L.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
+    if (hm) { const n = hm[1].length;
+      out.push({line:start, html:'<h'+n+' data-line="'+start+'" class="blk">'+inline(hm[2])+'</h'+n+'>'}); i++; continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L)) {
+      out.push({line:start, html:'<hr data-line="'+start+'" class="blk">'}); i++; continue; }
+    if (/^\s*>/.test(L)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/,'')); i++; }
+      out.push({line:start, html:'<blockquote data-line="'+start+'" class="blk">'+inline(buf.join(' '))+'</blockquote>'});
+      continue;
+    }
+    if (/^\s*([-*+]|\d+\.)\s+/.test(L)) {
+      const ordered = /^\s*\d+\.\s+/.test(L), items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+        let t = lines[i].replace(/^\s*([-*+]|\d+\.)\s+/,'');
+        const task = t.match(/^\[([ xX])\]\s*(.*)$/);
+        if (task) t = '<input type="checkbox" disabled '+(task[1].toLowerCase()==='x'?'checked':'')+'> '+inline(task[2]);
+        else t = inline(t);
+        items.push('<li>'+t+'</li>'); i++;
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      out.push({line:start, html:'<'+tag+' data-line="'+start+'" class="blk">'+items.join('')+'</'+tag+'>'});
+      continue;
+    }
+    const buf = [L]; i++;
+    while (i < lines.length && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
+    out.push({line:start, html:'<p data-line="'+start+'" class="blk">'+inline(buf.join('\n')).replace(/\n/g,'<br>')+'</p>'});
+  }
+  return out;
+}
+function render() {
+  const src = $('#editor').value;
+  if (!src.trim()) {
+    $('#doc').innerHTML = '<div id="empty"><b>Markdown</b><br>Open a .md file from the &#8942; menu,<br>or just click here and start typing.</div>';
+  } else {
+    $('#doc').innerHTML = blocks(src).map(b => b.html).join('\n');
+  }
+  updateInfo();
+}
+
+/* ---------- mode ---------- */
+function autosize() {
+  const ta = $('#editor');
+  ta.style.height = 'auto';
+  ta.style.height = Math.max(ta.scrollHeight, window.innerHeight * .6) + 'px';
+}
+function setMode(m) {
+  mode = m;
+  $('#doc').hidden = (m === 'edit');
+  $('#editor').hidden = (m !== 'edit');
+  $('#mEdit').classList.toggle('on', m === 'edit');
+  if (m === 'render') render();
+  else { autosize(); $('#editor').focus(); }
+}
+function ensureEdit() { if (mode !== 'edit') setMode('edit'); }
+
+/* ---------- toolbar ---------- */
+function wrap(a, b, placeholder) {
+  ensureEdit();
+  const ta = $('#editor'), s = ta.selectionStart, e = ta.selectionEnd;
+  const sel = ta.value.slice(s, e) || placeholder;
+  ta.setRangeText(a + sel + b, s, e, 'select');
+  ta.focus(); schedule();
+}
+function prefixLine(pref) {
+  ensureEdit();
+  const ta = $('#editor'), s = ta.selectionStart;
+  const ls = ta.value.lastIndexOf('\n', s - 1) + 1;
+  ta.setRangeText(pref, ls, ls, 'end');
+  ta.selectionStart = ta.selectionEnd = s + pref.length;
+  ta.focus(); schedule();
+}
+const acts = {
+  b:   () => wrap('**','**','bold text'),
+  i:   () => wrap('*','*','italic text'),
+  h:   () => prefixLine('## '),
+  ul:  () => prefixLine('- '),
+  code:() => wrap('`','`','code'),
+  link:() => wrap('[','](https://)','link text')
+};
+$('#pill').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'mEdit')  return setMode(mode === 'edit' ? 'render' : 'edit');
+  if (b.id === 'mInfo')  return togglePanel('pInfo');
+  if (b.id === 'mMore')  return togglePanel('pMore');
+  if (acts[b.dataset.act]) acts[b.dataset.act]();
+});
+function togglePanel(id) {
+  const p = $('#'+id), wasHidden = p.hidden;
+  document.querySelectorAll('.panel').forEach(x => x.hidden = true);
+  p.hidden = !wasHidden;
+  if (!p.hidden && id === 'pInfo') updateInfo();
+}
+
+/* ---------- click rendered text to edit there ---------- */
+$('#doc').addEventListener('click', e => {
+  const b = e.target.closest('[data-line]');
+  if (!b) {
+    if (!cur && $('#empty')) { setMode('edit'); $('#editor').focus(); }
+    return;
+  }
+  const ln = +b.dataset.line;
+  const y0 = b.getBoundingClientRect().top + $('#stage').scrollTop - $('#sheet').getBoundingClientRect().top;
+  const hDoc = $('#sheet').scrollHeight;
+  setMode('edit');
+  const hEdit = $('#sheet').scrollHeight;
+  const off = lineStarts[Math.min(ln, lineStarts.length - 1)] || 0;
+  const ta = $('#editor');
+  ta.focus(); ta.setSelectionRange(off, off);
+  $('#stage').scrollTop = Math.max(0, (y0 / Math.max(1,hDoc)) * hEdit - 130);
+});
+
+/* ---------- file I/O ---------- */
+function updateInfo() {
+  const t = $('#editor').value;
+  $('#iName').textContent = cur || 'Untitled (not saved)';
+  $('#iChars').textContent = t.length;
+  $('#iWords').textContent = (t.trim().match(/\S+/g) || []).length;
+  $('#iSaved').textContent = lastSaved;
+  document.title = cur ? cur.split('/').pop() : 'Markdown';
+}
+async function openPath(p) {
+  p = p.trim(); if (!p) return;
+  const r = await fetch('/api/file?path='+encodeURIComponent(p), {headers:H});
+  const j = await r.json();
+  if (!r.ok) return status('Cannot open: ' + (j.error || r.status));
+  cur = p; savedText = j.content; baseMtime = j.mtime; lastSaved = 'on disk';
+  $('#editor').value = j.content;
+  history.replaceState(null, '', '?path='+encodeURIComponent(p));
+  $('#conflict').hidden = true;
+  setMode('render'); status(''); updateInfo();
+}
+function schedule() {
+  clearTimeout(saveTimer);
+  status('Editing…');
+  saveTimer = setTimeout(() => save(), 900);
+}
+async function save() {
+  clearTimeout(saveTimer);
+  if (!cur) {
+    const p = prompt('Save as (path relative to ~/Workspace, must end .md):', 'markdown-editor/untitled.md');
+    if (!p) return;
+    cur = p.trim(); baseMtime = null;
+    history.replaceState(null, '', '?path='+encodeURIComponent(cur));
+  }
+  const content = $('#editor').value;
+  if (content === savedText) { status(''); return; }
+  const r = await fetch('/api/file', {method:'PUT', headers:H,
+    body:JSON.stringify({path:cur, content, base_mtime:baseMtime})});
+  const j = await r.json();
+  if (r.status === 409) { pendingDisk = j; $('#conflict').hidden = false; return status('Conflict — this file changed on disk.'); }
+  if (!r.ok) return status('Save failed: ' + (j.error || r.status));
+  baseMtime = j.mtime; savedText = content; lastSaved = now();
+  $('#conflict').hidden = true;
+  status('Saved ' + lastSaved); updateInfo();
+}
+$('#editor').addEventListener('input', () => { autosize(); schedule(); });
+$('#editor').addEventListener('keydown', e => { if (e.key === 'Escape') setMode('render'); });
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+});
+
+/* ---------- panels ---------- */
+$('#doOpen').onclick = () => { openPath($('#openPath').value); $('#pMore').hidden = true; };
+$('#openPath').addEventListener('keydown', e => { if (e.key === 'Enter') $('#doOpen').click(); });
+$('#doSave').onclick = () => { save(); $('#pMore').hidden = true; };
+$('#doReload').onclick = () => { if (cur) openPath(cur); $('#pMore').hidden = true; };
+$('#doTheme').onclick = toggleTheme;
+$('#doMode').onclick = () => setMode(mode === 'edit' ? 'render' : 'edit');
+$('#cLoad').onclick = () => {
+  if (!pendingDisk) return;
+  $('#editor').value = pendingDisk.content; savedText = pendingDisk.content;
+  baseMtime = pendingDisk.mtime; lastSaved = 'on disk';
+  $('#conflict').hidden = true; setMode('render'); status('Loaded disk version.');
+};
+$('#cOverwrite').onclick = () => {
+  if (!pendingDisk) return;
+  baseMtime = pendingDisk.mtime; savedText = ' ';
+  $('#conflict').hidden = true; save(); status('Overwrote (previous version kept in history).');
+};
+
+/* ---------- drag & drop a .md file ---------- */
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', async e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  cur = null; savedText = ''; baseMtime = null; lastSaved = '—';
+  $('#editor').value = await f.text();
+  history.replaceState(null, '', location.pathname);
+  setMode('render');
+  status('Dropped “'+f.name+'” — press ⌘S and choose a destination.');
+});
+
+/* ---------- boot ---------- */
+const initial = new URLSearchParams(location.search).get('path');
+if (initial) openPath(initial); else setMode('render');
+</script>
+</body>
+</html>

@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marko</title>
+<style>
+  :root {
+    --bg:#ffffff; --fg:#374151; --strong:#111827; --muted:#8a8f98;
+    --accent:#d9534f; --line:#e6e7ea; --code:#f4f5f6; --panel:#ffffff;
+    --shadow:0 6px 24px rgba(0,0,0,.09);
+  }
+  html[data-theme="dark"] {
+    --bg:#1c1c1e; --fg:#d3d3d8; --strong:#f5f5f7; --muted:#8e8e93;
+    --accent:#ff6b61; --line:#343438; --code:#2a2a2e; --panel:#262628;
+    --shadow:0 6px 24px rgba(0,0,0,.45);
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html,body { margin:0; height:100%; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font:15px/1.65 -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  #stage { height:100vh; overflow-y:auto; overflow-x:hidden; }
+  #sheet { width:100%; max-width:760px; margin:0 auto; padding:78px 64px 200px; }
+  /* The document IS the editor. No mode switch, no re-layout. */
+  #doc { outline:none; caret-color:var(--accent); min-height:50vh; }
+  #doc:focus { outline:none; }
+  #doc ::selection { background:rgba(217,83,79,.18); }
+  #doc h1,#doc h2,#doc h3,#doc h4 { color:var(--strong); margin:1.6em 0 .5em; line-height:1.25; font-weight:700; letter-spacing:-.015em; }
+  #doc h1 { font-size:30px; margin-top:0; letter-spacing:-.025em; }
+  #doc h2 { font-size:21px; }
+  #doc h3 { font-size:17px; }
+  #doc h4 { font-size:15px; }
+  #doc p,#doc div { margin:0 0 1.05em; min-height:1em; }
+  #doc a { color:var(--accent); text-decoration:none; border-bottom:1px solid currentColor; }
+  #doc strong,#doc b { color:var(--strong); font-weight:650; }
+  #doc em,#doc i { font-style:italic; }
+  #doc del,#doc s { opacity:.6; }
+  #doc ul,#doc ol { margin:0 0 1.05em; padding-left:1.5em; }
+  #doc li { margin:.22em 0; }
+  #doc li::marker { color:var(--accent); font-weight:700; }
+  #doc li input[type=checkbox] { margin-right:.5em; accent-color:var(--accent); }
+  #doc blockquote { margin:0 0 1.05em; padding:.1em 0 .1em 1.1em; border-left:3px solid var(--accent); color:var(--muted); }
+  #doc hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
+  #doc code { font:13px/1.5 ui-monospace, Menlo, monospace; background:var(--code); padding:2px 5px; border-radius:4px; }
+  #doc pre { background:var(--code); padding:14px 16px; border-radius:9px; overflow:auto; margin:0 0 1.05em; }
+  #doc pre code { background:none; padding:0; font-size:13px; }
+  #doc img { max-width:100%; }
+  #empty { color:var(--muted); text-align:center; padding:26vh 0; line-height:1.8; pointer-events:none; }
+  #empty b { color:var(--strong); font-weight:600; }
+  /* floating pill toolbar, upper right */
+  #pill {
+    position:fixed; top:16px; right:18px; z-index:20; display:flex; align-items:center; gap:1px;
+    padding:4px; border:1px solid var(--line); border-radius:999px;
+    background:var(--panel); box-shadow:var(--shadow);
+    backdrop-filter:saturate(180%) blur(12px);
+  }
+  #pill button { width:32px; height:30px; border:0; border-radius:999px; background:transparent;
+    color:var(--fg); font-size:14px; cursor:pointer; padding:0; line-height:1; }
+  #pill button:hover { background:var(--code); color:var(--strong); }
+  #pill button.on { background:var(--accent); color:#fff; }
+  #pill .sep { width:1px; height:18px; background:var(--line); margin:0 4px; }
+  #pill .b { font-weight:700; } #pill .i { font-style:italic; font-family:Georgia,serif; }
+  .panel { position:fixed; top:58px; right:18px; z-index:21; width:290px;
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    box-shadow:var(--shadow); padding:14px; font-size:13px; }
+  .panel h4 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); }
+  .panel p { margin:5px 0; } .panel k { color:var(--muted); }
+  .panel input { width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--line);
+    background:var(--bg); color:var(--fg); font:13px inherit; outline:none; margin-top:4px; }
+  .panel .row { display:flex; gap:6px; margin-top:8px; }
+  .panel button { flex:1; padding:7px 10px; border-radius:8px; border:1px solid var(--line);
+    background:var(--code); color:var(--fg); cursor:pointer; font:13px inherit; }
+  .panel button:hover { color:var(--strong); }
+  .panel .wide { width:100%; margin-top:6px; }
+  .panel .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
+  .panel .grid button { margin:0; }
+  #status { position:fixed; left:18px; bottom:14px; font-size:12px; color:var(--muted); pointer-events:none; z-index:20; }
+  #linkBox { position:fixed; top:58px; right:18px; z-index:25; width:290px;
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    box-shadow:var(--shadow); padding:14px; font-size:13px; }
+  @media (max-width:640px) { #sheet { padding:64px 22px 160px; } #doc h1 { font-size:26px; } }
+</style>
+</head>
+<body>
+
+<div id="stage"><div id="sheet">
+  <div id="doc" contenteditable="true" spellcheck="true" autocapitalize="off"></div>
+</div></div>
+
+<div id="pill">
+  <button class="b" data-act="b" title="Bold (⌘B)">B</button>
+  <button class="i" data-act="i" title="Italic (⌘I)">I</button>
+  <button data-act="h" title="Heading">H</button>
+  <button data-act="ul" title="List">&#9776;</button>
+  <button data-act="code" title="Inline code">&lt;/&gt;</button>
+  <button data-act="link" title="Link">&#128279;</button>
+  <span class="sep"></span>
+  <button id="mInfo" title="Document info">&#8505;</button>
+  <button id="mMore" title="More">&#8942;</button>
+</div>
+
+<div class="panel" id="pInfo" hidden>
+  <h4>Document</h4>
+  <p id="iName">No file open</p>
+  <p><span class="k">Words</span> <span id="iWords">0</span> &nbsp; <span class="k">Characters</span> <span id="iChars">0</span></p>
+  <p><span class="k">Saved</span> <span id="iSaved">—</span></p>
+</div>
+
+<div class="panel" id="pMore" hidden>
+  <h4>Format</h4>
+  <div class="grid">
+    <button data-act="h1">H1</button><button data-act="h3">H3</button>
+    <button data-act="ol">1. List</button><button data-act="quote">Quote</button>
+    <button data-act="strike">Strike</button><button data-act="pre">Code block</button>
+  </div>
+  <h4 style="margin-top:14px">File</h4>
+  <button class="wide" id="doOpen">Open a .md file…</button>
+  <button class="wide" id="doSave">Save (⌘S)</button>
+  <button class="wide" id="doSaveAs">Save As…</button>
+  <button class="wide" id="doReload">Reload from disk</button>
+  <button class="wide" id="doTheme">Toggle light / dark</button>
+  <div id="pathRow" hidden><input id="openPath" placeholder="path relative to ~/Workspace"></div>
+</div>
+
+<div id="linkBox" hidden>
+  <h4 style="margin:0 0 8px; font-size:12px; letter-spacing:.09em; color:var(--muted)">Link URL</h4>
+  <input id="linkUrl" placeholder="https://example.com">
+  <div class="row"><button id="linkApply">Apply</button><button id="linkCancel">Cancel</button></div>
+</div>
+
+<div id="status"></div>
+
+<script>
+const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.native);
+const TOKEN = '__TOKEN__';
+const H = {'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'};
+const $ = s => document.querySelector(s);
+const doc = $('#doc');
+let cur = null, baseMtime = null, original = null, dirty = false, saveTimer = null, lastSaved = '—', pendingLinkRange = null;
+
+/* ---------- theme ---------- */
+const savedTheme = (() => { try { return localStorage.getItem('mde-theme'); } catch(e) { return null; } })();
+document.documentElement.dataset.theme = savedTheme ||
+  (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('mde-theme', t); } catch(e) {} }
+function toggleTheme() { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); }
+function status(s) { $('#status').textContent = s || ''; }
+function now() { return new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+
+/* ---------- markdown -> HTML (render once, then edit that DOM in place) ---------- */
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  .replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function safeUrl(u) { return /^(https?:|mailto:|#|\/|\.\/|\.\.\/)/i.test(u.trim()) ? esc(u.trim()) : '#'; }
+function inline(s) {
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (_,c) => { codes.push('<code>'+esc(c)+'</code>'); return '\u0001'+(codes.length-1)+'\u0001'; });
+  let h = esc(s);
+  h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_,a,u) => '<img alt="'+a+'" src="'+safeUrl(u)+'">');
+  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_,t,u) => '<a href="'+safeUrl(u)+'">'+t+'</a>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  h = h.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  h = h.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  h = h.replace(/\u0001(\d+)\u0001/g, (_,i) => codes[+i]);
+  return h;
+}
+function isBlockStart(L) {
+  return /^\s*$/.test(L) || /^\s{0,3}#{1,6}\s/.test(L) || /^\s*```/.test(L) ||
+    /^\s*>/.test(L) || /^\s*([-*+]|\d+\.)\s+/.test(L) || /^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L);
+}
+function mdToHtml(src) {
+  const lines = src.split('\n'), out = []; let i = 0;
+  while (i < lines.length) {
+    const L = lines[i];
+    if (/^\s*$/.test(L)) { i++; continue; }
+    if (/^\s*```/.test(L)) {
+      const lang = L.trim().slice(3).trim(), buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      out.push('<pre'+(lang?' data-lang="'+esc(lang)+'"':'')+'><code>'+esc(buf.join('\n'))+'</code></pre>'); continue;
+    }
+    const hm = L.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
+    if (hm) { const n = hm[1].length; out.push('<h'+n+'>'+inline(hm[2])+'</h'+n+'>'); i++; continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L)) { out.push('<hr>'); i++; continue; }
+    if (/^\s*>/.test(L)) {
+      const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/,'')); i++; }
+      out.push('<blockquote>'+inline(buf.join(' '))+'</blockquote>'); continue;
+    }
+    if (/^\s*([-*+]|\d+\.)\s+/.test(L)) {
+      const ordered = /^\s*\d+\.\s+/.test(L), items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+        let t = lines[i].replace(/^\s*([-*+]|\d+\.)\s+/,'');
+        const task = t.match(/^\[([ xX])\]\s*(.*)$/);
+        if (task) t = '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'> '+inline(task[2]);
+        else t = inline(t);
+        items.push('<li>'+t+'</li>'); i++;
+      }
+      out.push('<'+(ordered?'ol':'ul')+'>'+items.join('')+'</'+(ordered?'ol':'ul')+'>'); continue;
+    }
+    const buf = [L]; i++;
+    while (i < lines.length && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
+    out.push('<p>'+inline(buf.join('\n')).replace(/\n/g,'<br>')+'</p>');
+  }
+  return out.join('\n');
+}
+
+/* ---------- DOM -> markdown (only used after an actual edit) ---------- */
+function inlineMd(n) {
+  let s = '';
+  n.childNodes.forEach(c => {
+    if (c.nodeType === 3) { s += c.nodeValue.replace(/\u00a0/g,' '); return; }
+    if (c.nodeType !== 1) return;
+    const tag = c.tagName, inner = inlineMd(c);
+    if (tag === 'BR') s += '\n';
+    else if (tag === 'STRONG' || tag === 'B') s += '**' + inner + '**';
+    else if (tag === 'EM' || tag === 'I') s += '*' + inner + '*';
+    else if (tag === 'DEL' || tag === 'S' || tag === 'STRIKE') s += '~~' + inner + '~~';
+    else if (tag === 'CODE') s += '`' + c.textContent + '`';
+    else if (tag === 'A') s += '[' + inner + '](' + (c.getAttribute('href') || '') + ')';
+    else if (tag === 'IMG') s += '![' + (c.getAttribute('alt')||'') + '](' + (c.getAttribute('src')||'') + ')';
+    else if (tag === 'INPUT') { /* checkbox handled by listMd */ }
+    else s += inner;
+  });
+  return s;
+}
+function listMd(list, depth) {
+  const rows = [];
+  [...list.children].forEach((li, idx) => {
+    if (li.tagName !== 'LI') return;
+    const nested = [...li.children].filter(c => c.tagName === 'UL' || c.tagName === 'OL');
+    let text = '';
+    li.childNodes.forEach(c => {
+      if (c.nodeType === 3) text += c.nodeValue.replace(/\u00a0/g,' ');
+      else if (c.nodeType === 1 && !(c.tagName==='UL'||c.tagName==='OL')) {
+        if (c.tagName === 'INPUT' && c.type === 'checkbox') text = (c.checked?'[x] ':'[ ] ') + text;
+        else text += inlineMd(c);
+      }
+    });
+    const prefix = '  '.repeat(depth) + (list.tagName === 'OL' ? (idx+1)+'. ' : '- ');
+    rows.push(prefix + text.trim());
+    nested.forEach(n => rows.push(listMd(n, depth+1)));
+  });
+  return rows.join('\n');
+}
+function blockMd(el) {
+  const t = el.tagName;
+  if (/^H[1-6]$/.test(t)) return '#'.repeat(+t[1]) + ' ' + inlineMd(el);
+  if (t === 'UL' || t === 'OL') return listMd(el, 0);
+  if (t === 'BLOCKQUOTE') return '> ' + inlineMd(el);
+  if (t === 'PRE') return '```' + (el.getAttribute('data-lang')||'') + '\n' + el.textContent.replace(/\n$/,'') + '\n```';
+  if (t === 'HR') return '---';
+  return inlineMd(el);
+}
+/* contenteditable can split one emphasis run into adjacent identical elements
+   (e.g. bold applied across an existing <strong>). Merge those on a CLONE so
+   the live editing DOM and the caret are never touched. */
+function normalizeInline(root) {
+  const groups = [['STRONG','B'],['EM','I'],['DEL','S','STRIKE'],['CODE']];
+  const same = (a,b) => groups.some(g => g.includes(a.tagName) && g.includes(b.tagName));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    root.querySelectorAll('*').forEach(el => {
+      const kids = [...el.children];
+      for (let i = 0; i < kids.length - 1; i++) {
+        const a = kids[i], b = kids[i+1];
+        if (b && b.parentNode === el && same(a,b)) {
+          while (b.firstChild) a.appendChild(b.firstChild);
+          b.remove(); changed = true; break;
+        }
+      }
+    });
+  }
+  root.querySelectorAll('strong,b,em,i,del,s,strike,code').forEach(e => {
+    if (!e.textContent.trim()) e.remove();
+  });
+}
+function docToMarkdown() {
+  const clone = doc.cloneNode(true);
+  normalizeInline(clone);
+  const parts = [];
+  clone.childNodes.forEach(n => {
+    if (n.nodeType === 3) { if (n.nodeValue.trim()) parts.push(n.nodeValue.trim()); return; }
+    if (n.nodeType !== 1) return;
+    const m = blockMd(n);
+    if (m.trim()) parts.push(m);
+  });
+  return parts.join('\n\n').replace(/\n{3,}/g,'\n\n').trimEnd() + (parts.length?'\n':'');
+}
+/* Untouched files save back byte-for-byte; only an edited document is serialized. */
+function getMarkdown() { return (!dirty && original !== null) ? original : docToMarkdown(); }
+window.__getMarkdown = getMarkdown;
+
+/* ---------- load ---------- */
+function loadDoc(path, text, mtime) {
+  cur = path; baseMtime = mtime; original = text; dirty = false; lastSaved = 'on disk';
+  doc.innerHTML = text.trim() ? mdToHtml(text) : '';
+  document.title = path ? path.split('/').pop() : 'Marko';
+  status(''); updateInfo();
+}
+function updateInfo() {
+  const t = doc.innerText;
+  $('#iName').textContent = cur || 'Untitled';
+  $('#iChars').textContent = t.length;
+  $('#iWords').textContent = (t.trim().match(/\S+/g) || []).length;
+  $('#iSaved').textContent = lastSaved;
+}
+
+/* ---------- formatting (applied to the rendered DOM, never to source) ---------- */
+try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) {}
+function fmt(cmd, val) { doc.focus(); try { document.execCommand(cmd, false, val); } catch (e) {} }
+function formatBlock(tag) { try { document.execCommand('formatBlock', false, '<'+tag+'>'); } catch (e) { fmt('formatBlock', tag); } }
+function currentBlock() {
+  let n = window.getSelection()?.anchorNode; if (!n) return null;
+  if (n.nodeType === 3) n = n.parentNode;
+  while (n && n !== doc && !/^(P|DIV|H[1-6]|LI|BLOCKQUOTE|PRE)$/.test(n.tagName || '')) n = n.parentNode;
+  return (n && n !== doc) ? n : null;
+}
+function cycleHeading() {
+  const t = currentBlock()?.tagName || 'P';
+  formatBlock(t === 'H1' ? 'h2' : t === 'H2' ? 'h3' : t === 'H3' ? 'p' : 'h1');
+}
+function wrapInline(tag) {
+  const sel = window.getSelection(); if (!sel.rangeCount || !sel.toString()) return;
+  const txt = sel.toString();
+  fmt('insertHTML', '<'+tag+'>'+esc(txt)+'</'+tag+'>');
+}
+const acts = {
+  b: () => fmt('bold'), i: () => fmt('italic'), h: cycleHeading,
+  ul: () => fmt('insertUnorderedList'), ol: () => fmt('insertOrderedList'),
+  code: () => wrapInline('code'), strike: () => fmt('strikeThrough'),
+  h1: () => formatBlock('h1'), h3: () => formatBlock('h3'),
+  quote: () => formatBlock('blockquote'), pre: () => formatBlock('pre'),
+  link: openLinkBox
+};
+function openLinkBox() { const s = window.getSelection(); if (!s.rangeCount) return; pendingLinkRange = s.getRangeAt(0).cloneRange(); $('#linkBox').hidden = false; $('#linkUrl').focus(); }
+$('#linkBox').addEventListener('mousedown', e => e.preventDefault());
+$('#linkApply').onclick = () => {
+  const u = $('#linkUrl').value.trim();
+  if (u && pendingLinkRange) {
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(pendingLinkRange);
+    fmt('createLink', u); doc.focus(); markChanged();
+  }
+  $('#linkBox').hidden = true; pendingLinkRange = null;
+};
+$('#linkCancel').onclick = () => { $('#linkBox').hidden = true; pendingLinkRange = null; };
+
+$('#pill').addEventListener('mousedown', e => e.preventDefault());
+$('#pill').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (acts[b.dataset.act]) { acts[b.dataset.act](); markChanged(); }
+});
+$('#pMore').addEventListener('mousedown', e => e.preventDefault());
+$('#pMore').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !b.dataset.act) return;
+  acts[b.dataset.act](); markChanged();
+});
+function togglePanel(id) {
+  const p = $('#'+id), was = p.hidden;
+  document.querySelectorAll('.panel').forEach(x => x.hidden = true);
+  p.hidden = !was; if (!p.hidden) updateInfo();
+}
+$('#mInfo').onclick = () => togglePanel('pInfo');
+$('#mMore').onclick = () => togglePanel('pMore');
+
+/* ---------- change tracking + save ---------- */
+function markChanged() {
+  dirty = true; updateInfo();
+  if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'changed'});
+  clearTimeout(saveTimer); status('Editing…'); saveTimer = setTimeout(save, 900);
+}
+doc.addEventListener('input', markChanged);
+doc.addEventListener('paste', e => {
+  e.preventDefault();
+  const t = (e.clipboardData || window.clipboardData).getData('text/plain');
+  fmt('insertText', t);
+});
+
+async function save() {
+  clearTimeout(saveTimer);
+  const markdown = getMarkdown();
+  if (NATIVE) { window.webkit.messageHandlers.native.postMessage({type:'save', markdown}); return; }
+  if (!cur) { const p = prompt('Save as (path relative to ~/Workspace, must end .md):','markdown-editor/untitled.md'); if (!p) return; cur = p.trim(); baseMtime = null; }
+  const r = await fetch('/api/file', {method:'PUT', headers:H,
+    body:JSON.stringify({path:cur, content:markdown, base_mtime:baseMtime})});
+  const j = await r.json();
+  if (r.status === 409) { status('Conflict: file changed on disk. Reload before saving.'); return; }
+  if (!r.ok) { status('Save failed: '+(j.error||r.status)); return; }
+  original = markdown; dirty = false; baseMtime = j.mtime; lastSaved = now();
+  status('Saved '+lastSaved); updateInfo();
+}
+function nativeSaveAs() { if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'saveAs', markdown:getMarkdown()}); else save(); }
+window.__nativeSave = save;
+window.__nativeSaveAs = nativeSaveAs;
+
+/* ---------- open / reload ---------- */
+async function openPath(p) {
+  p = p.trim(); if (!p) return;
+  const r = await fetch('/api/file?path='+encodeURIComponent(p), {headers:H});
+  const j = await r.json();
+  if (!r.ok) { status('Cannot open: '+(j.error||r.status)); return; }
+  loadDoc(p, j.content, j.mtime);
+  history.replaceState(null,'','?path='+encodeURIComponent(p));
+}
+$('#doOpen').onclick = () => {
+  if (NATIVE) { window.webkit.messageHandlers.native.postMessage({type:'open'}); return; }
+  $('#pathRow').hidden = false; $('#openPath').focus();
+};
+$('#openPath').addEventListener('keydown', e => { if (e.key === 'Enter') { openPath(e.target.value); $('#pathRow').hidden = true; } });
+$('#doSave').onclick = () => save();
+$('#doSaveAs').onclick = nativeSaveAs;
+$('#doReload').onclick = () => { if (cur) { NATIVE ? window.webkit.messageHandlers.native.postMessage({type:'reload'}) : openPath(cur); } };
+$('#doTheme').onclick = toggleTheme;
+document.addEventListener('keydown', e => {
+  if ((e.metaKey||e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+});
+
+/* ---------- bridge surface for the native AppKit shell ---------- */
+window.Native = {
+  load: (path, text, mtime) => loadDoc(path, text, mtime),
+  setTheme: t => setTheme(t),
+  markSaved: (mtime) => { original = getMarkdown(); dirty = false; lastSaved = now();
+    if (mtime !== undefined) baseMtime = mtime;
+    status('Saved '+lastSaved); updateInfo(); },
+  getMarkdown: getMarkdown,
+  focus: () => doc.focus(),
+  isDirty: () => dirty
+};
+
+/* ---------- boot ---------- */
+if (!NATIVE) {
+  const initial = new URLSearchParams(location.search).get('path');
+  if (initial) openPath(initial);
+  else { doc.innerHTML = '<div id="empty"><b>Marko</b><br>Open a .md file from the &#8942; menu,<br>or just start typing.</div>'; updateInfo(); }
+} else {
+  doc.innerHTML = '<div id="empty"><b>Marko</b><br>⌘O to open a .md file.</div>'; updateInfo();
+}
+</script>
+</body>
+</html>
