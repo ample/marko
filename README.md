@@ -48,3 +48,13 @@ them, and how to cut a release.
 Download `Marko-<version>.dmg` from the GitHub Release, open it, drag **Marko** into
 Applications, launch. Gatekeeper accepts it because it is Developer ID signed
 and notarized.
+
+## Website
+
+The promotional microsite lives in [`site/`](site/index.html) — a self-contained
+static page with no build step. See [`site/README.md`](site/README.md) for how
+to publish it.
+
+## License
+
+MIT © 2026 Ample. See [LICENSE](LICENSE).

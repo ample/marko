@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marko — a tiny, focused Markdown editor for macOS</title>
+<meta name="description" content="Marko is a tiny, focused, open-source Markdown editor for macOS. One rendered column, edited in place. Free under the MIT License.">
+<meta name="theme-color" content="#121110">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Marko — a tiny Markdown editor for macOS">
+<meta property="og:description" content="One rendered column. Write in place. Free & open source under the MIT License.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  /* Marko microsite — Ample brutalist system: ink / bone / blood, Helvetica Neue
+     + Space Mono, rule-based framing. Self-contained: inline CSS/JS/SVG. The only
+     external asset is marko-window.png (a real screenshot) and an optional web font. */
+  :root {
+    color-scheme: dark;
+    --ink:#121110;
+    --ink-raise:#1a1916;
+    --bone:#e9e3d5;
+    --dim:#8a8478;
+    --blood:#ee392a;
+    --rule:rgba(233,227,213,.16);
+    --rule-strong:rgba(233,227,213,.46);
+    --watermark:#211f1b;
+    --sans:'Helvetica Neue',Helvetica,-apple-system,BlinkMacSystemFont,Arial,sans-serif;
+    --mono:'Space Mono',ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+    --max:1080px;
+    --pad:clamp(20px,4vw,56px);
+  }
+  * { box-sizing:border-box; }
+  html { background:var(--ink); -webkit-text-size-adjust:100%; scroll-behavior:smooth; }
+  body {
+    margin:0; min-width:320px;
+    background:var(--ink); color:var(--bone);
+    font-family:var(--sans); font-size:17px; line-height:1.5; font-weight:400;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  a { color:inherit; text-decoration:none; }
+  img,svg { display:block; }
+  ::selection { background:var(--blood); color:var(--bone); }
+  :focus-visible { outline:2px solid var(--blood); outline-offset:3px; }
+
+  .frame { max-width:var(--max); margin:0 auto; border-inline:1px solid var(--rule);
+    min-height:100vh; display:flex; flex-direction:column; }
+  main { flex:1; }
+  section { padding-inline:var(--pad); }
+  .bb { border-bottom:1px solid var(--rule-strong); }
+
+  .label { font-family:var(--mono); font-size:12px; font-weight:700;
+    letter-spacing:.22em; text-transform:uppercase; color:var(--dim); }
+  .label .blood { color:var(--blood); }
+
+  /* --- masthead --- */
+  .masthead { display:flex; align-items:center; justify-content:space-between; gap:20px;
+    min-height:72px; padding-inline:var(--pad); border-bottom:1px solid var(--rule-strong);
+    position:relative; z-index:5; }
+  .brand { display:inline-flex; align-items:center; gap:12px; }
+  .brand .mark { width:26px; height:auto; color:var(--bone); }
+  .brand .word { font-weight:700; font-size:19px; letter-spacing:.02em; text-transform:uppercase; }
+  .brand .tag { font-family:var(--mono); font-size:11px; letter-spacing:.18em;
+    text-transform:uppercase; color:var(--dim); border-left:1px solid var(--rule-strong);
+    padding-left:14px; margin-left:4px; }
+  .masthead .gh { font-family:var(--mono); font-size:12px; font-weight:700;
+    letter-spacing:.14em; text-transform:uppercase; color:var(--bone);
+    border:1px solid var(--rule-strong); padding:11px 16px;
+    transition:background .12s linear,color .12s linear,border-color .12s linear; }
+  .masthead .gh:hover { background:var(--bone); color:var(--ink); border-color:var(--bone); }
+
+  /* --- hero --- */
+  .hero { position:relative; overflow:clip;
+    padding-block:clamp(48px,8vw,96px) clamp(44px,7vw,80px);
+    border-bottom:1px solid var(--rule-strong); }
+  .hero__watermark { position:absolute; top:-6%; right:-3%;
+    width:clamp(220px,34vw,440px); height:auto; color:var(--watermark);
+    z-index:0; pointer-events:none; }
+  .hero__inner { position:relative; z-index:1; max-width:780px; }
+  .hero__kicker { margin-bottom:clamp(26px,4vw,44px); display:flex; flex-wrap:wrap;
+    gap:8px 16px; align-items:center; }
+  .hero__kicker .sep { color:var(--rule-strong); }
+  .lockup { display:flex; align-items:center; gap:clamp(16px,2.5vw,28px);
+    margin-bottom:clamp(20px,3vw,30px); }
+  .lockup .appicon { width:clamp(64px,8vw,96px); height:auto; flex:none;
+    filter:drop-shadow(0 18px 34px rgba(0,0,0,.5)); }
+  .hero__title { margin:0; font-size:clamp(56px,11vw,116px); line-height:.84;
+    letter-spacing:-.04em; font-weight:700; text-transform:uppercase; }
+  .hero__title .dot { color:var(--blood); }
+  .hero__lead { margin:0 0 12px; max-width:46ch; font-size:clamp(19px,2.5vw,25px);
+    line-height:1.3; font-weight:500; text-wrap:pretty; }
+  .hero__sub { margin:0; max-width:54ch; color:var(--dim); font-size:16px; line-height:1.55; }
+  .hero__actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:clamp(28px,4vw,40px); }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:10px;
+    min-height:54px; padding:0 26px; border:1px solid var(--rule-strong);
+    background:transparent; color:var(--bone); font-family:var(--mono); font-size:13px;
+    font-weight:700; letter-spacing:.14em; text-transform:uppercase; cursor:pointer;
+    transition:background .12s linear,color .12s linear,border-color .12s linear; }
+  .btn:hover { background:var(--bone); color:var(--ink); border-color:var(--bone); }
+  .btn--blood { background:var(--blood); border-color:var(--blood); color:var(--bone); }
+  .btn--blood:hover { background:var(--bone); color:var(--ink); border-color:var(--bone); }
+  .btn .arw { font-size:16px; line-height:1; }
+  .hero__meta { margin-top:22px; font-family:var(--mono); font-size:12px;
+    letter-spacing:.07em; color:var(--dim); line-height:1.9; }
+  .hero__meta b { color:var(--bone); font-weight:700; }
+
+  /* --- product plate --- */
+  .plate { padding-block:clamp(28px,4vw,52px); border-bottom:1px solid var(--rule-strong); }
+  .plate__frame { border:1px solid var(--rule-strong); background:var(--ink-raise);
+    padding:clamp(10px,1.5vw,18px); }
+  .plate__frame img { width:100%; height:auto; border:1px solid var(--rule); }
+  .plate__cap { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
+    margin-top:14px; font-family:var(--mono); font-size:11px; letter-spacing:.16em;
+    text-transform:uppercase; color:var(--dim); }
+
+  /* --- section heads + premise --- */
+  .sec-head { display:flex; align-items:baseline; justify-content:space-between; gap:18px;
+    padding-block:clamp(44px,6vw,72px) 18px; border-bottom:1px solid var(--rule-strong); }
+  .sec-head h2 { margin:0; font-family:var(--mono); font-size:13px; font-weight:700;
+    letter-spacing:.22em; text-transform:uppercase; color:var(--bone); }
+  .sec-head .aside { font-family:var(--mono); font-size:12px; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--dim); }
+  .premise { display:grid; grid-template-columns:repeat(3,1fr);
+    border-bottom:1px solid var(--rule-strong); }
+  .premise .card { padding:clamp(24px,3vw,40px) clamp(22px,2.5vw,32px);
+    border-right:1px solid var(--rule); }
+  .premise .card:last-child { border-right:0; }
+  .premise .no { font-family:var(--mono); font-size:12px; font-weight:700;
+    letter-spacing:.2em; color:var(--blood); }
+  .premise h3 { margin:16px 0 12px; font-size:clamp(19px,2.2vw,24px); font-weight:700;
+    letter-spacing:-.01em; text-transform:uppercase; line-height:1.1; }
+  .premise p { margin:0; color:var(--dim); font-size:15px; line-height:1.55; }
+
+  /* --- get running --- */
+  .run { display:grid; grid-template-columns:1fr 1fr; border-bottom:1px solid var(--rule-strong); }
+  .run .col { padding:clamp(28px,4vw,48px) clamp(24px,3vw,40px); }
+  .run .col:first-child { border-right:1px solid var(--rule); }
+  .run h3 { margin:0 0 22px; font-family:var(--mono); font-size:13px; font-weight:700;
+    letter-spacing:.2em; text-transform:uppercase; color:var(--blood); }
+  .steps { list-style:none; margin:0; padding:0; counter-reset:step; }
+  .steps li { position:relative; padding-left:44px; margin-bottom:20px;
+    font-size:16px; line-height:1.5; color:var(--bone); }
+  .steps li:last-child { margin-bottom:0; }
+  .steps li::before { counter-increment:step; content:counter(step,decimal-leading-zero);
+    position:absolute; left:0; top:1px; font-family:var(--mono); font-size:12px;
+    font-weight:700; letter-spacing:.1em; color:var(--blood); }
+  .steps code { font-family:var(--mono); font-size:.85em; background:var(--ink-raise);
+    border:1px solid var(--rule); padding:1px 6px; border-radius:3px; }
+  .cmd { display:flex; align-items:stretch; margin-bottom:10px;
+    border:1px solid var(--rule-strong); background:var(--ink-raise); }
+  .cmd code { flex:1; min-width:0; padding:14px 16px; font-family:var(--mono);
+    font-size:13px; line-height:1.4; letter-spacing:0; white-space:pre; overflow-x:auto;
+    color:var(--bone); }
+  .cmd button { flex:none; min-width:56px; border:0; border-left:1px solid var(--rule-strong);
+    background:transparent; color:var(--dim); font-family:var(--mono); font-size:11px;
+    font-weight:700; letter-spacing:.1em; text-transform:uppercase; cursor:pointer;
+    transition:background .12s linear,color .12s linear; }
+  .cmd button:hover { background:var(--bone); color:var(--ink); }
+  .cmd button.copied { color:var(--blood); }
+  .run .hint { margin:16px 0 0; font-size:14px; color:var(--dim); line-height:1.55; }
+
+  /* --- open source strip --- */
+  .oss { padding-block:clamp(40px,6vw,72px); border-bottom:1px solid var(--rule-strong);
+    background:var(--ink-raise); display:grid; grid-template-columns:auto 1fr;
+    gap:clamp(24px,4vw,56px); align-items:center; }
+  .oss__mark { width:clamp(56px,7vw,88px); height:auto; color:var(--blood); }
+  .oss__title { margin:0 0 14px; font-size:clamp(28px,4.5vw,52px); font-weight:700;
+    letter-spacing:-.02em; text-transform:uppercase; line-height:.95; }
+  .oss__text { margin:0 0 20px; max-width:58ch; color:var(--dim); font-size:16px; line-height:1.55; }
+  .oss__text b { color:var(--bone); }
+  .oss__link { font-family:var(--mono); font-size:12px; font-weight:700;
+    letter-spacing:.16em; text-transform:uppercase; color:var(--blood);
+    border-bottom:1px solid var(--blood); padding-bottom:3px; }
+  .oss__link:hover { color:var(--bone); border-color:var(--bone); }
+
+  /* --- footer --- */
+  .footer { display:flex; align-items:center; justify-content:space-between; gap:24px;
+    flex-wrap:wrap; padding-block:clamp(32px,5vw,56px); }
+  .footer__brand { display:inline-flex; align-items:center; gap:12px;
+    font-size:15px; color:var(--dim); }
+  .footer__brand svg { width:22px; height:auto; color:var(--bone); }
+  .footer__brand b { color:var(--bone); font-weight:700; }
+  .footer__links { display:flex; flex-wrap:wrap; gap:10px 26px; font-family:var(--mono);
+    font-size:12px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+  .footer__links a:hover { color:var(--blood); }
+
+  @media (max-width:900px) {
+    .premise { grid-template-columns:1fr; }
+    .premise .card { border-right:0; border-bottom:1px solid var(--rule); }
+    .premise .card:last-child { border-bottom:0; }
+    .run { grid-template-columns:1fr; }
+    .run .col:first-child { border-right:0; border-bottom:1px solid var(--rule); }
+    .oss { grid-template-columns:1fr; }
+  }
+  @media (max-width:640px) {
+    .hero__title { font-size:clamp(50px,15vw,80px); }
+    .brand .tag { display:none; }
+    .hero__actions .btn { flex:1 1 100%; }
+    .sec-head { flex-direction:column; gap:6px; }
+    .footer { flex-direction:column; align-items:flex-start; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    html { scroll-behavior:auto; }
+    * { transition-duration:.001ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Reusable Ample "a" mark (single path, recolors via currentColor). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="ample-a" viewBox="0 0 32 36">
+    <path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" d="M30.0729 0L32 8.0716C29.0091 6.33724 25.1061 5.68484 21.1397 6.5741C15.7122 7.79257 11.6981 11.5313 10.5441 15.8571C10.3957 16.4493 10.3625 17.0696 10.514 17.7009C11.037 19.8809 13.289 21.2399 15.5441 20.734C19.5011 19.8458 17.5262 14.6397 22.7908 13.4573C26.3597 12.6564 28.2433 14.6678 28.5027 15.7518L28.8836 17.3356L18.9044 21.9615C17.4536 22.636 16.1626 23.5072 15.1144 24.5691C12.5449 27.1636 11.3245 30.7146 12.1671 34.2265C12.3155 34.8468 12.5272 35.4369 12.7877 36C6.83299 34.4674 1.92745 29.8876 0.444471 23.6758C-1.69126 14.73 4.07564 5.80428 13.3253 3.73971L30.0729 0ZM30.5685 24.8451L31.3258 28.0732C32.1181 31.4259 29.6852 34.8394 25.8918 35.7021C23.5436 36.2357 20.712 36.3552 20.0126 33.4005C19.618 31.7358 20.744 29.8939 22.7885 28.8559C24.8319 27.8191 30.5685 24.8451 30.5685 24.8451Z"/>
+  </symbol>
+</svg>
+
+<div class="frame">
+
+  <header class="masthead">
+    <div class="brand">
+      <svg class="mark" aria-hidden="true"><use href="#ample-a"/></svg>
+      <span class="word">Ample</span>
+      <span class="tag">Open source</span>
+    </div>
+    <a class="gh" href="https://github.com/ample/marko" target="_blank" rel="noopener">GitHub &#8599;</a>
+  </header>
+
+  <main>
+
+    <section class="hero">
+      <svg class="hero__watermark" aria-hidden="true"><use href="#ample-a"/></svg>
+      <div class="hero__inner">
+        <div class="hero__kicker label">
+          <span class="blood">Free &amp; open source</span>
+          <span class="sep">/</span><span>macOS 12+</span>
+          <span class="sep">/</span><span>v1.4.1</span>
+        </div>
+
+        <div class="lockup">
+          <svg class="appicon" viewBox="0 0 1024 1024" aria-label="Marko app icon" role="img">
+            <rect x="100" y="100" width="824" height="824" rx="185" fill="#FFD100"/>
+            <path fill="#FFFFFF" fill-rule="evenodd" transform="translate(302 267) scale(7)" d="M22.813 66.396a18.782 18.782 0 0 0 1.164 3.44C12.812 66.863 3.614 57.98.833 45.928-3.17 28.575 7.642 11.26 24.985 7.255L56.387 0 60 15.658c-5.608-3.364-12.926-4.63-20.363-2.905-10.177 2.364-17.703 9.616-19.867 18.008-.278 1.149-.34 2.352-.056 3.577.98 4.229 5.203 6.865 9.431 5.884 7.42-1.723 3.717-11.823 13.588-14.116 6.691-1.554 10.223 2.348 10.71 4.45l.714 3.073-18.711 8.974c-2.72 1.308-5.141 2.998-7.106 5.058-4.818 5.033-7.107 11.922-5.527 18.735zm14.71-1.603c-.74-3.23 1.372-6.802 5.205-8.816 3.832-2.011 14.588-7.78 14.588-7.78l1.42 6.262c1.485 6.504-3.076 13.126-10.189 14.8-4.403 1.034-9.712 1.266-11.023-4.466z"/>
+          </svg>
+          <h1 class="hero__title">Marko<span class="dot">.</span></h1>
+        </div>
+
+        <p class="hero__lead">A tiny, focused Markdown editor for macOS. One rendered column, edited in place — no raw <code>**</code> or <code>##</code> on screen.</p>
+        <p class="hero__sub">Built with AppKit + WKWebView and compiled with <code>swiftc</code>. No Xcode project, no Electron, no Rust. Just a native window and your words.</p>
+
+        <div class="hero__actions">
+          <a class="btn btn--blood" href="https://github.com/ample/marko/releases/latest" target="_blank" rel="noopener">
+            <span class="arw" aria-hidden="true">&#8595;</span> Download for macOS
+          </a>
+          <a class="btn" href="https://github.com/ample/marko" target="_blank" rel="noopener">View source &#8599;</a>
+        </div>
+        <p class="hero__meta">v1.4.1 &middot; <b>Marko-1.4.1.dmg</b> &middot; macOS 12+ &middot; Developer ID signed &amp; notarized &middot; Free, forever.</p>
+      </div>
+    </section>
+
+    <section class="plate">
+      <div class="plate__frame">
+        <img src="marko-window.png" alt="The Marko editor window: a single rendered column with an in-place floating formatting toolbar.">
+      </div>
+      <div class="plate__cap"><span>Marko 1.4.1 &middot; light theme</span><span>One column &middot; no panes &middot; no clutter</span></div>
+    </section>
+
+    <section>
+      <div class="sec-head">
+        <h2>What it does</h2>
+        <span class="aside">Small on purpose</span>
+      </div>
+      <div class="premise">
+        <div class="card">
+          <div class="no">01</div>
+          <h3>Write in place</h3>
+          <p>Headings, bold, links, tables and code render as you type. Edit the styled text directly — never a split preview, never a wall of Markdown syntax.</p>
+        </div>
+        <div class="card">
+          <div class="no">02</div>
+          <h3>Native throughout</h3>
+          <p>Real Open, Save and Close. Multiple documents in separate windows. A floating toolbar, light and dark themes, and zoom that persists between launches.</p>
+        </div>
+        <div class="card">
+          <div class="no">03</div>
+          <h3>Nothing you don't need</h3>
+          <p>One reading column that widens as you zoom, capped so it never runs edge to edge. GFM tables round-trip. Undo and redo walk your edit history.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-head">
+        <h2>Get running</h2>
+        <span class="aside">Download or build it yourself</span>
+      </div>
+      <div class="run">
+        <div class="col">
+          <h3>Install the app</h3>
+          <ol class="steps">
+            <li>Download <code>Marko-1.4.1.dmg</code> from the <a href="https://github.com/ample/marko/releases/latest" target="_blank" rel="noopener" style="border-bottom:1px solid var(--blood)">latest release</a>.</li>
+            <li>Open it and drag <b>Marko</b> into Applications.</li>
+            <li>Launch it. Gatekeeper accepts it because it is Developer ID signed and notarized.</li>
+          </ol>
+        </div>
+        <div class="col">
+          <h3>Build from source</h3>
+          <div class="cmd"><code>git clone https://github.com/ample/marko.git</code><button type="button" onclick="copyCmd(this)">Copy</button></div>
+          <div class="cmd"><code>cd marko &amp;&amp; ./build.sh</code><button type="button" onclick="copyCmd(this)">Copy</button></div>
+          <div class="cmd"><code>./package.sh   # -&gt; Marko-&lt;version&gt;.dmg</code><button type="button" onclick="copyCmd(this)">Copy</button></div>
+          <p class="hint">Local builds are ad-hoc signed — they run on your Mac but Gatekeeper blocks them elsewhere. CI does the signing and notarization for releases.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="oss">
+      <svg class="oss__mark" aria-hidden="true"><use href="#ample-a"/></svg>
+      <div>
+        <h2 class="oss__title">Free. Open. Yours.</h2>
+        <p class="oss__text">Marko is released under the <b>MIT License</b>. Use it, fork it, change it, ship it — just keep the copyright and permission notice. <b>Copyright &copy; 2026 Ample.</b></p>
+        <a class="oss__link" href="https://github.com/ample/marko/blob/main/LICENSE" target="_blank" rel="noopener">Read the license &#8599;</a>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="footer__brand">
+      <svg aria-hidden="true"><use href="#ample-a"/></svg>
+      <span>An open-source tool by <b>Ample</b> &middot; MIT &copy; 2026</span>
+    </div>
+    <nav class="footer__links">
+      <a href="https://github.com/ample/marko" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/ample/marko/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/ample/marko/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+      <a href="https://ample.co" target="_blank" rel="noopener">ample.co</a>
+    </nav>
+  </footer>
+
+</div>
+
+<script>
+  /* Top-level functions (not IIFE-wrapped listeners) so inline onclick binds reliably. */
+  function copyCmd(btn) {
+    var code = btn.parentElement.querySelector('code');
+    var text = code.textContent.trim();
+    var done = function () {
+      var old = btn.textContent;
+      btn.textContent = 'Copied';
+      btn.classList.add('copied');
+      setTimeout(function () { btn.textContent = old; btn.classList.remove('copied'); }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text, done); });
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+  function fallbackCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+</script>
+</body>
+</html>
