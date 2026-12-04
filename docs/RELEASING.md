@@ -11,7 +11,7 @@ New repository secret).
 
 | Secret | What it is |
 | --- | --- |
-| `SIGN_IDENTITY` | Exact cert name, e.g. `Developer ID Application: Taylor MacDonald (5QB5JZB2EN)` |
+| `SIGN_IDENTITY` | Exact cert name, e.g. `Developer ID Application: Your Name (TEAMID)` |
 | `MAC_CERT_P12` | Base64 of the Developer ID **Application** certificate + private key exported as `.p12` |
 | `MAC_CERT_PASSWORD` | Password used when exporting that `.p12` |
 | `KEYCHAIN_PASSWORD` | Any random string — only for the throwaway CI keychain |
@@ -24,11 +24,11 @@ New repository secret).
 Apple never gives you a `.p12`. It publishes only the public `.cer`; the private
 key lives on the Mac where the Certificate Signing Request was made. A `.p12`
 is just that cert + private key bundled together, so export it from **this
-Mac**. It's already installed:
+Mac**. If it's already installed, you'll see it listed:
 
 ```
 security find-identity -v -p codesigning
-# 1) C42B934B86CB37617EC53E3B6FD19249A76E8552 "Developer ID Application: Taylor MacDonald (5QB5JZB2EN)"
+# 1) <40-character SHA-1 fingerprint> "Developer ID Application: Your Name (TEAMID)"
 #    1 valid identities found
 ```
 
@@ -37,7 +37,7 @@ requires your login keychain password, so do it yourself in the GUI.
 
 1. Open **Keychain Access** (`/Applications/Utilities`), select the **login**
    keychain → **My Certificates**.
-2. Find `Developer ID Application: Taylor MacDonald (5QB5JZB2EN)`. Expand the
+2. Find `Developer ID Application: Your Name (TEAMID)`. Expand the
    disclosure triangle — you must see a private key nested underneath.
 3. Select **both** the certificate and the private key → right-click →
    **Export 2 items…**.
@@ -57,7 +57,7 @@ install the downloaded `.cer`, then export as above.
 App Store Connect → Users and Access → Keys → Generate API Key, with role
 **Developer** or **App Manager**. Download the `.p8` once (Apple won't show it
 again). It must belong to the **same team** as the certificate
-(`5QB5JZB2EN`) or notarization is rejected. Note the **Key ID** and **Issuer
+(same Team ID) or notarization is rejected. Note the **Key ID** and **Issuer
 ID** on that page.
 
 ```bash
@@ -67,7 +67,7 @@ gh secret set MAC_CERT_P12 -R ample/marko < /tmp/cert.b64
 base64 -i ~/Downloads/AuthKey_XXXXXXXXXX.p8 -o /tmp/key.b64
 gh secret set ASC_API_KEY_P8 -R ample/marko < /tmp/key.b64
 
-gh secret set SIGN_IDENTITY -R ample/marko --body "Developer ID Application: Taylor MacDonald (5QB5JZB2EN)"
+gh secret set SIGN_IDENTITY -R ample/marko --body "Developer ID Application: Your Name (TEAMID)"
 gh secret set MAC_CERT_PASSWORD -R ample/marko
 gh secret set KEYCHAIN_PASSWORD -R ample/marko   # any random string: openssl rand -base64 24
 gh secret set ASC_KEY_ID -R ample/marko

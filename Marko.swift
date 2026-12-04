@@ -6,11 +6,23 @@ private func jsLiteral(_ s: String) -> String {
     return String(data: d, encoding: .utf8) ?? "\"\""
 }
 
+// Scratch folder for --selftest output (never touches the user's documents).
+private func selfTestDir() -> String {
+    let d = NSTemporaryDirectory() + "marko-selftest"
+    try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+    return d
+}
+
 private func modDate(_ u: URL) -> Date? {
     (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
 }
 
+// Diagnostics are off unless explicitly requested (MARKO_DEBUG=1 or --selftest):
+// some entries include snippets of document text, so end users shouldn't get a
+// log file in /tmp by default.
 private func debugLog(_ line: String) {
+    guard ProcessInfo.processInfo.environment["MARKO_DEBUG"] != nil
+            || CommandLine.arguments.contains("--selftest") else { return }
     let path = "/tmp/marko-debug.log"
     let prior = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
     try? (prior + "\(Date()): " + line + "\n").write(toFile: path, atomically: true, encoding: .utf8)
@@ -129,8 +141,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         if let u = Bundle.main.url(forResource: "index", withExtension: "html"),
            let s = try? String(contentsOf: u, encoding: .utf8) { html = s }
         else {
-            let p = NSHomeDirectory() + "/Workspace/markdown-editor/index.html"
-            html = (try? String(contentsOfFile: p, encoding: .utf8)) ?? "<h1>index.html missing</h1>"
+            html = "<h1>index.html missing</h1>"
         }
         html = html.replacingOccurrences(of: "__TOKEN__", with: "")
         web.loadHTMLString(html, baseURL: nil)
@@ -218,7 +229,8 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
             guard let self = self else { return }
-            let p2 = NSHomeDirectory() + "/Workspace/markdown-editor/sample.md"
+            let p2 = selfTestDir() + "/sample.md"
+            try? "# Second document\n\nSelf-test sample.\n".write(toFile: p2, atomically: true, encoding: .utf8)
             self.open(URL(fileURLWithPath: p2))
             self.eval("window.webkit.messageHandlers.native.postMessage({type:'log', text:'SELFTEST second title=' + document.title}); true")
         }
@@ -268,8 +280,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
             debugLog("SAVEAS bytes=\(markdown.utf8.count) head=\(markdown.prefix(50))")
             if owner?.selftest == true {
                 // Deterministic new-file path for --selftest (no GUI panel needed).
-                write(markdown, to: URL(fileURLWithPath: NSHomeDirectory() +
-                    "/Workspace/markdown-editor/.test-newfile-selftest.md"))
+                write(markdown, to: URL(fileURLWithPath: selfTestDir() + "/newfile.md"))
             } else {
                 saveAs(markdown: markdown)
             }
