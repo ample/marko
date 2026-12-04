@@ -6,7 +6,8 @@ DMG that installs on any modern Mac with no Gatekeeper workarounds.
 ## One-time setup (required before the first release)
 
 You need an Apple Developer Program membership. Create these as **repository
-secrets** (Settings → Secrets and variables → Actions → New repository secret).
+secrets** in `ample/marko` (Settings → Secrets and variables → Actions →
+New repository secret).
 
 | Secret | What it is |
 | --- | --- |
@@ -18,31 +19,64 @@ secrets** (Settings → Secrets and variables → Actions → New repository sec
 | `ASC_KEY_ID` | Key ID from App Store Connect |
 | `ASC_ISSUER_ID` | Issuer ID from App Store Connect |
 
-### Export the certificate
+### Where the `.p12` comes from
 
-1. Open **Keychain Access** → **My Certificates**.
-2. Find `Developer ID Application: ... (5QB5JZB2EN)`; expand it so the private
-   key is visible, select both.
-3. Right-click → **Export 2 items…** → save as `marko-cert.p12`, set a password.
-   The `.p12` must contain the private key — a `.cer` alone will not sign.
-4. Get an **App Store Connect API key** with Developer (or App Manager) role:
-   App Store Connect → Users and Access → Keys → Generate API Key. Download
-   the `.p8` once and note the **Key ID** and **Issuer ID**.
+Apple never gives you a `.p12`. It publishes only the public `.cer`; the private
+key lives on the Mac where the Certificate Signing Request was made. A `.p12`
+is just that cert + private key bundled together, so export it from **this
+Mac**. It's already installed:
+
+```
+security find-identity -v -p codesigning
+# 1) C42B934B86CB37617EC53E3B6FD19249A76E8552 "Developer ID Application: Taylor MacDonald (5QB5JZB2EN)"
+#    1 valid identities found
+```
+
+"1 valid identities found" means the private key is present. Exporting it
+requires your login keychain password, so do it yourself in the GUI.
+
+1. Open **Keychain Access** (`/Applications/Utilities`), select the **login**
+   keychain → **My Certificates**.
+2. Find `Developer ID Application: Taylor MacDonald (5QB5JZB2EN)`. Expand the
+   disclosure triangle — you must see a private key nested underneath.
+3. Select **both** the certificate and the private key → right-click →
+   **Export 2 items…**.
+4. Save as `marko-cert.p12` **outside the repo** (e.g. `~/Desktop`). Format:
+   **Personal Information Exchange (.p12)**. Set a password — that becomes
+   `MAC_CERT_PASSWORD`. macOS asks for your login keychain password to allow
+   the export; that's normally your Mac account password.
+
+If there is no private key under the cert, it was created on another Mac and
+the key isn't here. Either export it there, or create a new **Developer ID
+Application** certificate at developer.apple.com (needs a fresh CSR from
+Keychain Access → Certificate Assistant, and Account Holder-level access),
+install the downloaded `.cer`, then export as above.
+
+### App Store Connect API key
+
+App Store Connect → Users and Access → Keys → Generate API Key, with role
+**Developer** or **App Manager**. Download the `.p8` once (Apple won't show it
+again). It must belong to the **same team** as the certificate
+(`5QB5JZB2EN`) or notarization is rejected. Note the **Key ID** and **Issuer
+ID** on that page.
 
 ```bash
-# From the repo root, with `gh` authenticated (needs the `workflow` scope to
-# push workflow files: gh auth refresh -h github.com -s workflow)
-base64 -i marko-cert.p12 -o /tmp/cert.b64
-gh secret set MAC_CERT_P12 < /tmp/cert.b64
-base64 -i AuthKey_XXXXXXXXXX.p8 -o /tmp/key.b64
-gh secret set ASC_API_KEY_P8 < /tmp/key.b64
+# From the repo root. -R is explicit because the repo lives in the ample org.
+base64 -i ~/Desktop/marko-cert.p12 -o /tmp/cert.b64
+gh secret set MAC_CERT_P12 -R ample/marko < /tmp/cert.b64
+base64 -i ~/Downloads/AuthKey_XXXXXXXXXX.p8 -o /tmp/key.b64
+gh secret set ASC_API_KEY_P8 -R ample/marko < /tmp/key.b64
 
-gh secret set SIGN_IDENTITY --body "Developer ID Application: Taylor MacDonald (5QB5JZB2EN)"
-gh secret set MAC_CERT_PASSWORD
-gh secret set KEYCHAIN_PASSWORD
-gh secret set ASC_KEY_ID
-gh secret set ASC_ISSUER_ID
+gh secret set SIGN_IDENTITY -R ample/marko --body "Developer ID Application: Taylor MacDonald (5QB5JZB2EN)"
+gh secret set MAC_CERT_PASSWORD -R ample/marko
+gh secret set KEYCHAIN_PASSWORD -R ample/marko   # any random string: openssl rand -base64 24
+gh secret set ASC_KEY_ID -R ample/marko
+gh secret set ASC_ISSUER_ID -R ample/marko
 ```
+
+`KEYCHAIN_PASSWORD` is **not** your Mac password and **not** the `.p12`
+password — it's an arbitrary string for the throwaway keychain CI creates on
+the runner.
 
 Never commit the `.p12`, `.p8`, or any password. `.gitignore` excludes build
 outputs only; keep credential files outside the repo.
