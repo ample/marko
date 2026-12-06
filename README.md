@@ -28,6 +28,10 @@ Xcode project, no Electron, no Rust.
 - Copy the whole file as raw Markdown, or copy its path, from the toolbar or the Edit menu; ⌘C still copies rich text from a selection.
 - Select text to get an inline formatting bubble (bold, italic, code, strike, link, plus a block-format menu); the upper-right pill keeps only document-level actions.
 - Click a rendered link or press ⌘K to inspect its text and URL, edit the URL, unlink, copy it, or open it. A link click never navigates the editor away.
+- Task lists show a checkbox instead of a bullet; clicking one persists the toggle and exports back to `- [x]`.
+- Drag a table column edge to resize it. Widths are stored outside the file, so the Markdown round-trips byte-for-byte.
+- The document info popover shows the filename, a `~`-shortened folder, a copy-path button, and word/character counts as stats.
+- The overflow menu is gone in the app; block formatting lives in a native Format menu, so it works with a bare caret.
 - File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
 - Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.
 
@@ -46,6 +50,8 @@ node scripts/verify-lists.mjs      # Markdown list regression tests
 node scripts/verify-features.mjs   # horizontal rule + smart-paste URL checks
 node scripts/verify-copy.mjs       # toolbar copy actions (routing + failure reporting)
 node scripts/verify-inline.mjs     # inline toolbar + link editor (structure + URL integrity)
+node scripts/verify-task-info.mjs  # task lists, checkbox persistence, document info popover
+node scripts/verify-menu-layout.mjs # Format menu, overflow gating, table widths, icon grid
 ```
 
 Local builds are **ad-hoc signed** — they run on this Mac but Gatekeeper will

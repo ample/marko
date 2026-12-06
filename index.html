@@ -32,7 +32,7 @@
   #doc:focus { outline:none; }
   #doc ::selection { background:rgba(217,83,79,.18); }
   #doc h1,#doc h2,#doc h3,#doc h4 { color:var(--strong); margin:1.6em 0 .5em; line-height:1.25; font-weight:700; letter-spacing:-.015em; }
-  #doc table { border-collapse:collapse; width:100%; margin:0 0 1.05em; font-size:calc(14px * var(--z)); line-height:1.5; }
+  #doc table { border-collapse:collapse; width:100%; table-layout:fixed; margin:0 0 1.05em; font-size:calc(14px * var(--z)); line-height:1.5; }
   #doc th, #doc td { border:1px solid var(--line); padding:6px 10px; vertical-align:top; }
   #doc th { background:var(--code); color:var(--strong); font-weight:650; text-align:left; }
   #doc th[align=center], #doc td[align=center] { text-align:center; }
@@ -53,7 +53,9 @@
      from re-introducing a left margin and outdenting past the bullet. */
   #doc li > p, #doc li > div { margin:0; min-height:0; }
   #doc li::marker { color:var(--accent); font-weight:700; }
-  #doc li input[type=checkbox] { margin-right:.5em; accent-color:var(--accent); }
+  /* Task lists show the checkbox INSTEAD of the bullet, in the bullet's slot. */
+  #doc li.task { list-style:none; margin-left:-1.5em; }
+  #doc li.task input[type=checkbox] { margin-right:.5em; accent-color:var(--accent); }
   #doc blockquote { margin:0 0 1.05em; padding:.1em 0 .1em 1.1em; border-left:3px solid var(--accent); color:var(--muted); }
   /* "---" expands into a full-width, deliberately minimal rule. */
   #doc hr { width:100%; border:0; border-top:1px solid var(--line); margin:2em 0; }
@@ -62,6 +64,11 @@
   #doc pre { background:var(--code); padding:14px 16px; border-radius:9px; overflow:auto; margin:0 0 1.05em; }
   #doc pre code { background:none; padding:0; font-size:calc(13px * var(--z)); }
   #doc img { max-width:100%; }
+  /* Column resize grip lives OUTSIDE #doc, so it can never reach the serializer. */
+  #colGrip { position:fixed; z-index:23; width:9px; cursor:col-resize; display:none; }
+  #colGrip.on { display:block; }
+  #colGrip::after { content:''; position:absolute; left:3px; top:0; bottom:0;
+    width:3px; border-radius:3px; background:var(--accent); opacity:.75; }
   /* floating pill toolbar, upper right */
   #pill {
     position:fixed; top:14px; right:16px; z-index:20; display:flex; align-items:center; gap:0;
@@ -76,6 +83,7 @@
     stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
   #pill button:hover { background:var(--code); color:var(--strong); }
   #pill button.on { background:var(--accent); color:#fff; }
+  #pill button[hidden] { display:none; }
   #pill .sep { width:1px; height:13px; background:var(--line); margin:0 3px; }
   #pill .b { font-weight:700; } #pill .i { font-style:italic; font-family:Georgia,serif; }
   .panel { position:fixed; top:50px; right:18px; z-index:21; width:290px;
@@ -92,6 +100,25 @@
   .panel .wide { width:100%; margin-top:6px; }
   .panel .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
   .panel .grid button { margin:0; }
+  /* Document info: file identity + real stats, not one blob of text. */
+  #pInfo .fileRow { display:flex; align-items:center; gap:8px; margin:2px 0 12px; }
+  #pInfo .fileMeta { min-width:0; flex:1; }
+  #pInfo .fileName { font-size:15px; font-weight:650; color:var(--strong);
+    word-break:break-word; line-height:1.3; }
+  #pInfo .fileDir { margin-top:3px; font:11px ui-monospace, Menlo, monospace;
+    color:var(--muted); word-break:break-all; }
+  #pInfo .iconBtn { flex:0 0 26px; width:26px; height:26px; padding:0;
+    border-radius:7px; display:flex; align-items:center; justify-content:center; }
+  #pInfo .iconBtn[hidden] { display:none; }
+  #pInfo .iconBtn svg { width:13px; height:13px; fill:none; stroke:currentColor;
+    stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  #pInfo .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #pInfo .stat { background:var(--code); border-radius:10px; padding:9px 11px; }
+  #pInfo .statNum { display:block; font-size:20px; font-weight:700;
+    line-height:1.1; color:var(--strong); font-variant-numeric:tabular-nums; }
+  #pInfo .statLbl { display:block; margin-top:3px; font-size:10px;
+    text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  #pInfo .savedRow { margin:11px 0 0; font-size:11px; color:var(--muted); }
   #status { position:fixed; left:18px; bottom:14px; font-size:12px; color:var(--muted); pointer-events:none; z-index:20; }
   /* Inline selection toolbar. Fixed px on purpose: editor zoom (--z) scales
      document type only, never the chrome. */
@@ -154,6 +181,7 @@
   <button id="mInfo" title="Document info">&#8505;</button>
   <button id="mMore" title="More">&#8942;</button>
 </div>
+<div id="colGrip"></div>
 
 <div id="bubble" hidden>
   <button class="b" data-act="b" title="Bold (⌘B)">B</button>
@@ -177,9 +205,18 @@
 
 <div class="panel" id="pInfo" hidden>
   <h4>Document</h4>
-  <p id="iName">No file open</p>
-  <p><span class="k">Words</span> <span id="iWords">0</span> &nbsp; <span class="k">Characters</span> <span id="iChars">0</span></p>
-  <p><span class="k">Saved</span> <span id="iSaved">—</span></p>
+  <div class="fileRow">
+    <div class="fileMeta">
+      <div class="fileName" id="iName">No file open</div>
+      <div class="fileDir" id="iDir"></div>
+    </div>
+    <button class="iconBtn" id="iCopy" title="Copy full file path" aria-label="Copy full file path"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg></button>
+  </div>
+  <div class="stats">
+    <div class="stat"><span class="statNum" id="iWords">0</span><span class="statLbl">Words</span></div>
+    <div class="stat"><span class="statNum" id="iChars">0</span><span class="statLbl">Characters</span></div>
+  </div>
+  <p class="savedRow"><span class="k">Saved</span> <span id="iSaved">—</span></p>
 </div>
 
 <div class="panel" id="pMore" hidden>
@@ -379,7 +416,7 @@ function mdToHtml(src) {
         const t = task
           ? '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'> '+inline(task[2])
           : inline(raw);
-        return '<li>'+t+'</li>';
+        return '<li'+(task ? ' class=\"task\"' : '')+'>'+t+'</li>';
       }).join('');
       const ltag = ordered ? 'ol' : 'ul';
       const lattr = (ordered && startNum !== 1) ? ' start="'+startNum+'"' : '';
@@ -502,16 +539,141 @@ function getMarkdown() { return (!dirty && original !== null) ? original : docTo
 window.__getMarkdown = getMarkdown;
 
 /* ---------- load ---------- */
+/* ---------- table column widths: layout metadata, NEVER doc content ----------
+   GFM has no column-width syntax. Widths live out-of-band (UserDefaults in the
+   app, localStorage in the browser), keyed by file path, so the .md keeps its
+   byte-for-byte round trip. Resizing sets only a <th> inline width: tableMd()
+   reads cell text, so nothing here is ever serialized. It never marks the
+   document dirty and never pushes history. */
+const layoutKey = 'marko-table-layouts-v1';
+const layoutCache = {};
+const grip = $('#colGrip');
+let dragState = null;
+
+function requestLayout(path) {
+  if (!path) { applyLayout('', []); return; }
+  if (NATIVE) {
+    window.webkit.messageHandlers.native.postMessage({type:'layoutGet', path});
+  } else {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(layoutKey) || '{}'); } catch (e) {}
+    applyLayout(path, all[path] || []);
+  }
+}
+function persistLayout(path, data) {
+  if (!path) return;
+  layoutCache[path] = data;
+  if (NATIVE) {
+    window.webkit.messageHandlers.native.postMessage({type:'layoutSet', path, widths:data});
+  } else {
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(layoutKey) || '{}'); } catch (e) {}
+    all[path] = data;
+    try { localStorage.setItem(layoutKey, JSON.stringify(all)); } catch (e) {}
+  }
+}
+function applyLayout(path, data) {
+  layoutCache[path || ''] = Array.isArray(data) ? data : [];
+  renderLayouts();
+}
+function renderLayouts() {
+  const saved = layoutCache[cur || ''] || [];
+  [...doc.querySelectorAll('table')].forEach((tb, ti) => {
+    const ths = [...tb.querySelectorAll('thead th')];
+    if (!ths.length) return;
+    const widths = saved[ti];
+    if (!widths || widths.length !== ths.length) {
+      ths.forEach(th => th.style.removeProperty('width'));
+      return;
+    }
+    ths.forEach((th, ci) => { th.style.width = widths[ci] + '%'; });
+  });
+}
+function layoutSnapshot() {
+  return [...doc.querySelectorAll('table')].map(tb => {
+    const ths = [...tb.querySelectorAll('thead th')];
+    if (!ths.length || !ths.some(th => th.style.width)) return [];
+    return ths.map(th => Math.round(parseFloat(th.style.width) * 100) / 100);
+  });
+}
+function columnBoundaries() {
+  const out = [];
+  [...doc.querySelectorAll('table')].forEach((tb, ti) => {
+    const r = tb.getBoundingClientRect(), ths = [...tb.querySelectorAll('thead th')];
+    for (let i = 0; i < ths.length - 1; i++) {
+      out.push({ti, i, x: ths[i].getBoundingClientRect().right,
+                top: r.top, height: Math.min(r.height, 600), ths});
+    }
+  });
+  return out;
+}
+function showGrip(b) {
+  grip._b = b;
+  grip.style.left = Math.round(b.x - 4) + 'px';
+  grip.style.top = Math.round(b.top) + 'px';
+  grip.style.height = Math.round(b.height) + 'px';
+  grip.classList.add('on');
+}
+function hideGrip() { grip.classList.remove('on'); grip._b = null; }
+function currentWidths(ths, table) {
+  const total = table.getBoundingClientRect().width || 1;
+  return ths.map(th => th.style.width
+    ? parseFloat(th.style.width)
+    : +(th.getBoundingClientRect().width / total * 100).toFixed(2));
+}
+grip.addEventListener('mousedown', e => {
+  e.preventDefault(); e.stopPropagation();
+  const b = grip._b; if (!b) return;
+  dragState = { b, startX: e.clientX, widths: currentWidths(b.ths, b.ths[0].closest('table')),
+                table: b.ths[0].closest('table') };
+  document.body.style.userSelect = 'none';
+});
+document.addEventListener('mousemove', e => {
+  if (dragState) {
+    const { b, startX, widths, table } = dragState;
+    const total = table.getBoundingClientRect().width || 1;
+    const delta = (e.clientX - startX) / total * 100;
+    const min = 8, pair = widths[b.i] + widths[b.i + 1];
+    let a = widths[b.i] + delta, c = widths[b.i + 1] - delta;
+    if (a < min) { a = min; c = pair - min; }
+    if (c < min) { c = min; a = pair - min; }
+    b.ths[b.i].style.width = a.toFixed(2) + '%';
+    b.ths[b.i + 1].style.width = c.toFixed(2) + '%';
+    return;
+  }
+  const hit = columnBoundaries().find(b =>
+    e.clientY >= b.top && e.clientY <= b.top + b.height && Math.abs(e.clientX - b.x) <= 6);
+  if (hit) showGrip(hit); else hideGrip();
+});
+document.addEventListener('mouseup', () => {
+  if (!dragState) return;
+  document.body.style.userSelect = '';
+  persistLayout(cur, layoutSnapshot());
+  dragState = null;
+});
+
 function loadDoc(path, text, mtime) {
   cur = path; baseMtime = mtime; original = text; dirty = false; lastSaved = 'on disk';
   doc.innerHTML = text.trim() ? mdToHtml(text) : '';
+  requestLayout(path);
   resetHistory();
   document.title = path ? path.split('/').pop() : 'Marko';
   status(''); updateInfo();
 }
+/* Show the file NAME, with a ~-shortened directory underneath. The full
+   absolute path is never displayed in the popover; the copy button owns it. */
+function shortDir(p) {
+  if (!p) return '';
+  const parts = p.split('/'); parts.pop();
+  const d = parts.join('/');
+  const m = d.match(/^\/Users\/[^/]+(\/.*)?$/);
+  return m ? '~' + (m[1] || '') : d;
+}
 function updateInfo() {
   const t = doc.innerText;
-  $('#iName').textContent = cur || 'Untitled';
+  $('#iName').textContent = cur ? cur.split('/').pop() : 'Untitled';
+  $('#iDir').textContent = shortDir(cur);
+  $('#iCopy').hidden = !cur;
   $('#iChars').textContent = t.length;
   $('#iWords').textContent = (t.trim().match(/\S+/g) || []).length;
   $('#iSaved').textContent = lastSaved;
@@ -564,6 +726,7 @@ function applyState(st) {
   if (!st) return;
   doc.focus();
   doc.innerHTML = st.html;
+  renderLayouts();
   restoreCaret(st.caret);
   markChanged();
 }
@@ -609,6 +772,9 @@ const acts = {
   quote: () => formatBlock('blockquote'), pre: () => formatBlock('pre'),
   link: () => openLinkEditor({focusUrl:true})
 };
+/* Native Format menu: block formats are usually applied with a bare caret,
+   where the selection bubble is hidden. Focus the editor, then run the act. */
+function menuFormat(act) { doc.focus(); runAct(act); }
 
 /* ---------- inline selection toolbar ----------
    Formatting is chunk-scoped, so it lives in a bubble anchored to the
@@ -784,6 +950,14 @@ doc.addEventListener('click', e => {
   if (s && !s.isCollapsed) return;
   setTimeout(() => openLinkEditor({anchor:a}), 0);
 });
+/* Task checkbox toggles are property-only in contenteditable; reflect the
+   state into the attribute so history and DOM->Markdown serialize it. */
+doc.addEventListener('change', e => {
+  const cb = e.target;
+  if (!cb || !cb.matches || !cb.matches('#doc input[type=checkbox]')) return;
+  if (cb.checked) cb.setAttribute('checked', ''); else cb.removeAttribute('checked');
+  markChanged(); pushHistory();
+});
 
 $('#pill').addEventListener('mousedown', e => e.preventDefault());
 $('#pill').addEventListener('click', e => {
@@ -805,6 +979,7 @@ function togglePanel(id) {
 }
 $('#mInfo').onclick = () => togglePanel('pInfo');
 $('#mMore').onclick = () => togglePanel('pMore');
+$('#iCopy').onclick = () => copyPath();
 
 /* ---------- copy: raw Markdown source / file path ----------
    ⌘C (Edit > Copy) already puts rich HTML + plain text on the clipboard for
@@ -1087,6 +1262,9 @@ $('#doSettings').onclick = () => {
   if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'settings'});
 };
 if (NATIVE) $('#doSettings').hidden = false;
+/* The native app has a real menu bar (including Format); the overflow panel is
+   dead weight there. Browser mode has no menus, so its ⋮ stays. */
+if (NATIVE) $('#mMore').hidden = true;
 document.addEventListener('keydown', e => {
   const k = (e.key || '').toLowerCase(), mod = e.metaKey || e.ctrlKey;
   const inField = /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') && !doc.contains(e.target);
@@ -1115,9 +1293,10 @@ document.addEventListener('keydown', e => {
 /* ---------- bridge surface for the native AppKit shell ---------- */
 window.Native = {
   load: (path, text, mtime) => loadDoc(path, text, mtime),
+  applyLayout: (path, data) => applyLayout(path, data),
   setTheme: t => setTheme(t),
   markSaved: (path, text) => {
-    if (path) { cur = path; document.title = path.split('/').pop(); }
+    if (path) { cur = path; document.title = path.split('/').pop(); requestLayout(path); }
     original = (text !== undefined) ? text : getMarkdown();
     dirty = false; lastSaved = now(); baseMtime = null;
     status('Saved '+lastSaved); updateInfo();

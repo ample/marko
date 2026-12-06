@@ -31,6 +31,8 @@ jobs:
           node scripts/verify-features.mjs
           node scripts/verify-copy.mjs
           node scripts/verify-inline.mjs
+          node scripts/verify-task-info.mjs
+          node scripts/verify-menu-layout.mjs
 
       - name: Build (ad-hoc, no secrets)
         run: |

@@ -64,6 +64,28 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                     UserDefaults.standard.set(z, forKey: "MarkoZoomLevel")
                 }
             case "log":     debugLog(String(describing: d["text"] ?? ""))
+            case "layoutGet":
+                // Table column widths are presentation-only metadata. Reply with
+                // the saved JSON for this path (or an empty array) via the bridge.
+                if let p = d["path"] as? String {
+                    let all = UserDefaults.standard.dictionary(forKey: "MarkoTableLayouts") ?? [:]
+                    var json = "[]"
+                    if let v = all[p],
+                       let data = try? JSONSerialization.data(withJSONObject: v),
+                       let str = String(data: data, encoding: .utf8) { json = str }
+                    var lit = "\"\""
+                    if let pd = try? JSONSerialization.data(withJSONObject: [p]),
+                       let ps = String(data: pd, encoding: .utf8) {
+                        lit = String(ps.dropFirst().dropLast())
+                    }
+                    doc.eval("window.Native.applyLayout(\(lit), \(json)); true")
+                }
+            case "layoutSet":
+                if let p = d["path"] as? String, let widths = d["widths"] {
+                    var all = UserDefaults.standard.dictionary(forKey: "MarkoTableLayouts") ?? [:]
+                    all[p] = widths
+                    UserDefaults.standard.set(all, forKey: "MarkoTableLayouts")
+                }
             case "copy":
                 // Toolbar "Copy Markdown" / "Copy file path". loadHTMLString gives
                 // an opaque origin, so WebKit's navigator.clipboard is unavailable;
@@ -874,6 +896,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editItem.submenu = editMenu
         main.addItem(editItem)
 
+        // Block formatting needs its own menu: the selection bubble only appears
+        // for a non-collapsed selection, but H1/H2/H3, lists, quote and code
+        // block are normally applied with a bare caret.
+        let fmtItem = NSMenuItem()
+        let fmtMenu = NSMenu(title: "Format")
+        let fmtPairs: [(String, String)] = [
+            ("Heading 1", "h1"), ("Heading 2", "h2"), ("Heading 3", "h3"),
+            ("Paragraph", "p"), ("Bullet List", "ul"), ("Numbered List", "ol"),
+            ("Quote", "quote"), ("Code Block", "pre")
+        ]
+        for (title, act) in fmtPairs {
+            let item = NSMenuItem(title: title, action: #selector(formatFromMenu(_:)),
+                                 keyEquivalent: "")
+            item.target = self
+            item.representedObject = act
+            fmtMenu.addItem(item)
+        }
+        fmtItem.submenu = fmtMenu
+        main.addItem(fmtItem)
+
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
         add(viewMenu, "Toggle Light / Dark", #selector(toggleTheme), "d", target: self)
@@ -935,6 +977,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func zoomInEdit()      { active?.eval("zoomIn(); true;") }
     @objc func zoomOutEdit()     { active?.eval("zoomOut(); true;") }
     @objc func zoomResetEdit()   { active?.eval("zoomReset(); true;") }
+    @objc func formatFromMenu(_ sender: NSMenuItem) {
+        guard let act = sender.representedObject as? String else { return }
+        active?.eval("menuFormat('\(act)'); true")
+    }
     @objc func formatBold()      { active?.formatBold() }
     @objc func formatItalic()    { active?.formatItalic() }
     @objc func toggleTheme()     { setThemeMode(resolvedTheme() == "dark" ? "light" : "dark") }
