@@ -2,7 +2,9 @@
 // Verifier: native Format menu, overflow hidden in native, out-of-band table widths, icon grid.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import vm from 'node:vm';
+import { execSync } from 'node:child_process';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -55,22 +57,34 @@ check('reply is JSON-safe', /JSONSerialization\.data\(withJSONObject/.test(swift
 check('reply goes through Native.applyLayout', /window\.Native\.applyLayout\(\\\(lit\), \\\(json\)\)/.test(swift));
 
 // ---------- icon grid ----------
+// *.iconset/ is gitignored, so a clean CI checkout has only Marko.icns.
+// Derive the iconset from the committed asset instead of requiring the intermediates.
+let iconDir = path.join(ROOT, 'Marko.iconset');
+if (!fs.existsSync(path.join(iconDir, 'icon_512x512@2x.png'))) {
+  try {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'marko-icon-'));
+    iconDir = path.join(tmp, 'icons.iconset');
+    execSync(`iconutil -c iconset "${path.join(ROOT, 'Marko.icns')}" -o "${iconDir}"`,
+             { stdio: 'pipe' });
+  } catch (e) {
+    check('icon source available', false, 'cannot extract Marko.icns: ' + e.message);
+  }
+}
 const iconFiles = [
-  ['icon_16x16.png', 16], ['icon_16x16@2x.png', 32],
-  ['icon_32x32.png', 32], ['icon_32x32@2x.png', 64],
-  ['icon_128x128.png', 128], ['icon_128x128@2x.png', 256],
-  ['icon_256x256.png', 256], ['icon_256x256@2x.png', 512],
-  ['icon_512x512.png', 512], ['icon_512x512@2x.png', 1024],
+  'icon_16x16.png', 'icon_16x16@2x.png',
+  'icon_32x32.png', 'icon_32x32@2x.png',
+  'icon_128x128.png', 'icon_128x128@2x.png',
+  'icon_256x256.png', 'icon_256x256@2x.png',
+  'icon_512x512.png', 'icon_512x512@2x.png',
 ];
-check('all 10 iconset sizes present', iconFiles.every(([n, s]) => {
-  const f = path.join(ROOT, 'Marko.iconset', n);
+check('all 10 iconset sizes present', iconFiles.every(n => {
+  const f = path.join(iconDir, n);
   return fs.existsSync(f) && fs.statSync(f).size > 0;
 }));
 check('Marko.icns exists', fs.existsSync(path.join(ROOT, 'Marko.icns')));
 check('build.sh copies the icon', /cp index\.html Marko\.icns/.test(fs.readFileSync(path.join(ROOT, 'build.sh'), 'utf8')));
 try {
-  const { execSync } = await import('node:child_process');
-  const png = execSync(`sips -g pixelWidth -g pixelHeight "${ROOT}/Marko.iconset/icon_512x512@2x.png"`).toString();
+  const png = execSync(`sips -g pixelWidth -g pixelHeight "${iconDir}/icon_512x512@2x.png"`).toString();
   check('1024 master size', /pixelWidth: 1024/.test(png) && /pixelHeight: 1024/.test(png));
 } catch (e) {
   check('1024 master size', false, String(e));
