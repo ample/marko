@@ -64,6 +64,17 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                     UserDefaults.standard.set(z, forKey: "MarkoZoomLevel")
                 }
             case "log":     debugLog(String(describing: d["text"] ?? ""))
+            case "copy":
+                // Toolbar "Copy Markdown" / "Copy file path". loadHTMLString gives
+                // an opaque origin, so WebKit's navigator.clipboard is unavailable;
+                // AppKit writes plain text to the system pasteboard instead.
+                if let text = d["text"] as? String {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(text, forType: .string)
+                    debugLog("COPY bytes=\(text.utf8.count) head=" +
+                             String(text.prefix(40)).replacingOccurrences(of: "\n", with: "\\n"))
+                }
             default: break
             }
         }
@@ -238,6 +249,9 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) { [weak self] in
             self?.owner?.runFeatureSelfTest()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+            self?.owner?.runCopySelfTest()
         }
     }
 
@@ -495,7 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                  " | THEME_MODE=" + themeMode + " RESOLVED=" + resolvedTheme())
     }
 
-    // MARK: - self-test for the v1.5 features (scratch data only)
+    // MARK: - feature self-test (scratch data only)
 
     func runFeatureSelfTest() {
         let dir = selfTestDir()
@@ -548,8 +562,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })(); true
         """)
         // Leave no trace in the user's real preferences.
+        removeSelfTestPrefs()
+    }
+
+    func removeSelfTestPrefs() {
         UserDefaults.standard.removeObject(forKey: recentsKey)
         UserDefaults.standard.removeObject(forKey: themeModeKey)
+    }
+
+    // MARK: - copy actions: verify the whole path JS -> bridge -> NSPasteboard
+    // with a scratch file whose bytes are known exactly.
+    func runCopySelfTest() {
+        let md = "# Copy check\n\n- one\n- two\n\n`references.md`\n"
+        let path = selfTestDir() + "/copy-check.md"
+        try? md.write(toFile: path, atomically: true, encoding: .utf8)
+        active?.open(URL(fileURLWithPath: path))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.active?.eval("copyMarkdown(); true")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                let got = NSPasteboard.general.string(forType: .string) ?? ""
+                debugLog("SELFTEST COPY_MD match=\(got == md) gotBytes=\(got.utf8.count) " +
+                         "wantBytes=\(md.utf8.count) head=" +
+                         String(got.prefix(40)).replacingOccurrences(of: "\n", with: "\\n"))
+                self?.active?.eval("copyPath(); true")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    let p = NSPasteboard.general.string(forType: .string) ?? ""
+                    debugLog("SELFTEST COPY_PATH match=\(p == path) value=\(p)")
+                    // Scratch recents entry from open() — selftest key only.
+                    self?.removeSelfTestPrefs()
+                }
+            }
+        }
     }
 
     // MARK: - recent documents
@@ -667,6 +710,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         active?.eval("Native.pasteText(\(jsLiteral(t))); true")
     }
 
+    // MARK: - copy raw Markdown / file path (Edit > …, mirrors the toolbar)
+
+    @objc func copyMarkdownEdit() { active?.eval("copyMarkdown(); true") }
+    @objc func copyPathEdit()     { active?.eval("copyPath(); true") }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 
     // Finder "Open With" / double-click a .md file.
@@ -736,6 +784,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editMenu.addItem(.separator())
         add(editMenu, "Cut", #selector(NSText.cut(_:)), "x")
         add(editMenu, "Copy", #selector(NSText.copy(_:)), "c")
+        // Whole-document copies. Rich text / plain text of a selection is
+        // already handled by Copy above; these expose the raw Markdown and path.
+        // Empty key equivalents: JS owns the actions, no shortcut to double-fire.
+        add(editMenu, "Copy Markdown", #selector(copyMarkdownEdit), "", target: self)
+        add(editMenu, "Copy File Path", #selector(copyPathEdit), "", target: self)
         // Own Cmd+V: read the pasteboard here so the editor can turn a URL
         // pasted over a selection into a link. Targeting the first responder
         // would bypass that rule.

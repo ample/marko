@@ -25,6 +25,7 @@ Xcode project, no Electron, no Rust.
 - In-place styled editing: zero layout shift, no raw `**` or `##` on screen.
 - Type `---` on an empty line to expand it into a full-width, minimal horizontal rule.
 - Paste a URL over highlighted text (⌘V) to turn that text into a link automatically.
+- Copy the whole file as raw Markdown, or copy its path, from the toolbar or the Edit menu; ⌘C still copies rich text from a selection.
 - File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
 - Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.
 
@@ -41,6 +42,7 @@ Renderer and input-rule checks (no build needed):
 ```bash
 node scripts/verify-lists.mjs      # Markdown list regression tests
 node scripts/verify-features.mjs   # horizontal rule + smart-paste URL checks
+node scripts/verify-copy.mjs       # toolbar copy actions (routing + failure reporting)
 ```
 
 Local builds are **ad-hoc signed** — they run on this Mac but Gatekeeper will

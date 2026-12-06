@@ -29,6 +29,7 @@ jobs:
         run: |
           node scripts/verify-lists.mjs
           node scripts/verify-features.mjs
+          node scripts/verify-copy.mjs
 
       - name: Build (ad-hoc, no secrets)
         run: |

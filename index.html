@@ -113,6 +113,9 @@
   <button data-act="code" title="Inline code">&lt;/&gt;</button>
   <button data-act="link" title="Link" aria-label="Link"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l2.1-2.1a2.8 2.8 0 0 0-4-4L7.7 4.3"/><path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.3 8.7a2.8 2.8 0 0 0 4 4l1-1"/></svg></button>
   <span class="sep"></span>
+  <button data-copy="md" title="Copy Markdown (raw source)" aria-label="Copy Markdown"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg></button>
+  <button data-copy="path" title="Copy file path" aria-label="Copy file path"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5 7 8l-3.5 3.5"/><path d="M8.5 12h5"/></svg></button>
+  <span class="sep"></span>
   <button id="mInfo" title="Document info">&#8505;</button>
   <button id="mMore" title="More">&#8942;</button>
 </div>
@@ -555,6 +558,9 @@ $('#linkCancel').onclick = () => { $('#linkBox').hidden = true; pendingLinkRange
 $('#pill').addEventListener('mousedown', e => e.preventDefault());
 $('#pill').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  /* Copy actions read state only — never mark the document changed. */
+  if (b.dataset.copy === 'md') { copyMarkdown(); return; }
+  if (b.dataset.copy === 'path') { copyPath(); return; }
   if (acts[b.dataset.act]) { acts[b.dataset.act](); markChanged(); pushHistory(); }
 });
 $('#pMore').addEventListener('mousedown', e => e.preventDefault());
@@ -569,6 +575,60 @@ function togglePanel(id) {
 }
 $('#mInfo').onclick = () => togglePanel('pInfo');
 $('#mMore').onclick = () => togglePanel('pMore');
+
+/* ---------- copy: raw Markdown source / file path ----------
+   ⌘C (Edit > Copy) already puts rich HTML + plain text on the clipboard for
+   the current selection. These two actions cover the one thing it cannot:
+   the raw Markdown source behind the WYSIWYG view, and the file's path. */
+let flashTimer = null;
+function flash(msg) {
+  const el = $('#status'), prev = el.textContent;
+  el.textContent = msg;
+  clearTimeout(flashTimer);
+  /* Don't clobber a status another action set while the flash was showing. */
+  flashTimer = setTimeout(() => { if (el.textContent === msg) el.textContent = prev; }, 1800);
+}
+function legacyCopy(text) {
+  const s = window.getSelection(), keep = s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:-1000px;left:-1000px;opacity:0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = !!document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  if (keep) { s.removeAllRanges(); s.addRange(keep); }
+  return ok;
+}
+function copyText(text, label) {
+  const t = String(text);
+  const fail = () => flash('Copy failed — select the text and use ⌘C');
+  if (NATIVE) {
+    /* loadHTMLString gives an opaque origin, so navigator.clipboard is not
+       available in the native app: AppKit owns the pasteboard instead. */
+    window.webkit.messageHandlers.native.postMessage({type:'copy', text:t});
+  } else if (navigator.clipboard && navigator.clipboard.writeText) {
+    /* A rejected write falls back to execCommand; if that also fails, replace
+       the optimistic confirmation with an honest failure message. */
+    navigator.clipboard.writeText(t).catch(() => { if (!legacyCopy(t)) fail(); });
+  } else if (!legacyCopy(t)) {
+    fail(); return;
+  }
+  flash('Copied ' + label);
+}
+function copyMarkdown() {
+  /* getMarkdown() returns the untouched file byte-for-byte, or the live DOM
+     serialized to Markdown when there are unsaved edits. */
+  const md = getMarkdown();
+  if (!md) { flash('Nothing to copy'); return; }
+  copyText(md, 'Markdown to clipboard');
+}
+function copyPath() {
+  if (!cur) { flash('No file path — save the document first'); return; }
+  copyText(cur, 'path to clipboard');
+}
+window.__copyMarkdown = copyMarkdown;
+window.__copyPath = copyPath;
 
 /* ---------- list input rules: "* " / "1. " become real lists ---------- */
 function closestTag(node, tag) {
