@@ -26,6 +26,8 @@ Xcode project, no Electron, no Rust.
 - Type `---` on an empty line to expand it into a full-width, minimal horizontal rule.
 - Paste a URL over highlighted text (⌘V) to turn that text into a link automatically.
 - Copy the whole file as raw Markdown, or copy its path, from the toolbar or the Edit menu; ⌘C still copies rich text from a selection.
+- Select text to get an inline formatting bubble (bold, italic, code, strike, link, plus a block-format menu); the upper-right pill keeps only document-level actions.
+- Click a rendered link or press ⌘K to inspect its text and URL, edit the URL, unlink, copy it, or open it. A link click never navigates the editor away.
 - File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
 - Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.
 
@@ -43,6 +45,7 @@ Renderer and input-rule checks (no build needed):
 node scripts/verify-lists.mjs      # Markdown list regression tests
 node scripts/verify-features.mjs   # horizontal rule + smart-paste URL checks
 node scripts/verify-copy.mjs       # toolbar copy actions (routing + failure reporting)
+node scripts/verify-inline.mjs     # inline toolbar + link editor (structure + URL integrity)
 ```
 
 Local builds are **ad-hoc signed** — they run on this Mac but Gatekeeper will

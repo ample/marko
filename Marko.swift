@@ -75,6 +75,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                     debugLog("COPY bytes=\(text.utf8.count) head=" +
                              String(text.prefix(40)).replacingOccurrences(of: "\n", with: "\\n"))
                 }
+            case "openLink":
+                // Only the link editor's explicit "Open" opens a URL. A plain
+                // click on a rendered link is blocked by the nav delegate.
+                if let raw = d["url"] as? String, let u = URL(string: raw),
+                   let scheme = u.scheme?.lowercased(),
+                   ["http", "https", "mailto", "tel"].contains(scheme) {
+                    NSWorkspace.shared.open(u)
+                    debugLog("OPENLINK \(raw)")
+                }
             default: break
             }
         }
@@ -158,6 +167,18 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         }
         html = html.replacingOccurrences(of: "__TOKEN__", with: "")
         web.loadHTMLString(html, baseURL: nil)
+    }
+
+    func webView(_ w: WKWebView, decidePolicyFor n: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // A click on a rendered link must not replace the editor with a website.
+        // Opening a link is an explicit action from the link editor instead.
+        if n.navigationType == .linkActivated {
+            debugLog("LINK CLICK blocked: \(n.request.url?.absoluteString ?? "nil")")
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
@@ -252,6 +273,9 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
             self?.owner?.runCopySelfTest()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.2) { [weak self] in
+            self?.owner?.runLinkSelfTest()
         }
     }
 
@@ -595,6 +619,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - link editor: inspect -> edit -> unlink in the real WKWebView
+    func runLinkSelfTest() {
+        let path = selfTestDir() + "/link-check.md"
+        try? "# Link check\n\nSee the [website roadmap](https://example.com/roadmap) for details.\n"
+            .write(toFile: path, atomically: true, encoding: .utf8)
+        active?.open(URL(fileURLWithPath: path))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.active?.eval("""
+            (function(){
+              const a = doc.querySelector('a');
+              if (!a) { window.webkit.messageHandlers.native.postMessage({type:'log', text:'SELFTEST LINK no anchor'}); return; }
+              const r = document.createRange(); r.selectNodeContents(a); r.collapse(true);
+              const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+              openLinkEditor({anchor:a});
+              const prefill = document.querySelector('#linkUrl').value;
+              const text = document.querySelector('#linkText').textContent;
+              const heading = document.querySelector('#linkHeading').textContent;
+              const shown = !document.querySelector('#linkBox').hidden &&
+                            !document.querySelector('#linkUnlink').hidden;
+              window.webkit.messageHandlers.native.postMessage({type:'log',
+                text:'SELFTEST LINK prefill=' + prefill + ' text=' + text +
+                     ' heading=' + heading + ' editorShown=' + shown});
+              document.querySelector('#linkUrl').value = 'https://example.com/new-roadmap';
+              document.querySelector('#linkApply').click();
+              window.webkit.messageHandlers.native.postMessage({type:'log',
+                text:'SELFTEST LINK afterApply=' + JSON.stringify(docToMarkdown())});
+              const a2 = doc.querySelector('a');
+              if (a2) {
+                const r2 = document.createRange(); r2.selectNodeContents(a2); r2.collapse(true);
+                const s2 = window.getSelection(); s2.removeAllRanges(); s2.addRange(r2);
+                openLinkEditor({anchor:a2});
+                document.querySelector('#linkUnlink').click();
+              }
+              window.webkit.messageHandlers.native.postMessage({type:'log',
+                text:'SELFTEST LINK afterUnlink=' + JSON.stringify(docToMarkdown()) +
+                     ' anchors=' + doc.querySelectorAll('a').length});
+              clearTimeout(saveTimer);
+            })(); true
+            """)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.removeSelfTestPrefs()
+            }
+        }
+    }
+
     // MARK: - recent documents
 
     func recentPaths() -> [String] {
@@ -714,6 +783,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func copyMarkdownEdit() { active?.eval("copyMarkdown(); true") }
     @objc func copyPathEdit()     { active?.eval("copyPath(); true") }
+    @objc func editLink()         { active?.eval("openLinkEditor({focusUrl:true}); true") }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 
@@ -789,6 +859,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Empty key equivalents: JS owns the actions, no shortcut to double-fire.
         add(editMenu, "Copy Markdown", #selector(copyMarkdownEdit), "", target: self)
         add(editMenu, "Copy File Path", #selector(copyPathEdit), "", target: self)
+        // AppKit owns ⌘K: a key equivalent consumes the keystroke, so the JS
+        // handler never sees it in the native app. The selector calls the same
+        // editor directly.
+        add(editMenu, "Edit Link…", #selector(editLink), "k", target: self)
         // Own Cmd+V: read the pasteboard here so the editor can turn a URL
         // pasted over a selection into a link. Targeting the first responder
         // would bypass that rule.

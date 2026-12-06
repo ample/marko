@@ -93,9 +93,51 @@
   .panel .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
   .panel .grid button { margin:0; }
   #status { position:fixed; left:18px; bottom:14px; font-size:12px; color:var(--muted); pointer-events:none; z-index:20; }
-  #linkBox { position:fixed; top:50px; right:18px; z-index:25; width:290px;
+  /* Inline selection toolbar. Fixed px on purpose: editor zoom (--z) scales
+     document type only, never the chrome. */
+  #bubble {
+    position:fixed; z-index:24; display:flex; align-items:center; gap:0;
+    padding:3px; border:1px solid var(--line); border-radius:999px;
+    background:var(--panel); box-shadow:var(--shadow);
+    backdrop-filter:saturate(180%) blur(12px);
+  }
+  #bubble button { width:27px; height:27px; border:0; border-radius:999px;
+    background:transparent; color:var(--fg); font-size:12px; cursor:pointer;
+    padding:0; line-height:1; display:flex; align-items:center; justify-content:center; }
+  #bubble button svg { width:14px; height:14px; display:block; fill:none;
+    stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  #bubble button:hover { background:var(--code); color:var(--strong); }
+  #bubble .sep { width:1px; height:14px; background:var(--line); margin:0 3px; }
+  #bubble .b { font-weight:700; } #bubble .i { font-style:italic; font-family:Georgia,serif; }
+  #bubble .s { text-decoration:line-through; }
+  #bubble #mBlock::after { content:'\25BE'; font-size:8px; margin-left:2px; opacity:.7; }
+  #blockMenu { position:fixed; z-index:26; min-width:158px; padding:6px;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    box-shadow:var(--shadow); }
+  #blockMenu button { display:block; width:100%; text-align:left; padding:7px 10px;
+    border:0; border-radius:7px; background:transparent; color:var(--fg);
+    font:13px inherit; cursor:pointer; }
+  #blockMenu button:hover { background:var(--code); color:var(--strong); }
+  /* Link editor is anchored to the link/selection by JS, not to the corner. */
+  #linkBox { position:fixed; z-index:25; width:290px;
     background:var(--panel); border:1px solid var(--line); border-radius:14px;
     box-shadow:var(--shadow); padding:14px; font-size:13px; }
+  #linkBox h4 { margin:0 0 8px; font-size:12px; text-transform:uppercase;
+    letter-spacing:.09em; color:var(--muted); }
+  #linkBox .lbl { margin:8px 0 2px; color:var(--muted); font-size:11px;
+    letter-spacing:.06em; text-transform:uppercase; }
+  #linkBox input { width:100%; padding:8px 10px; border-radius:8px;
+    border:1px solid var(--line); background:var(--bg); color:var(--fg);
+    font:13px inherit; outline:none; }
+  #linkText { padding:8px 10px; border-radius:8px; background:var(--code);
+    color:var(--strong); word-break:break-word; }
+  #linkBox .row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  #linkBox .row button { flex:1; padding:7px 10px; border-radius:8px;
+    border:1px solid var(--line); background:var(--code); color:var(--fg);
+    cursor:pointer; font:13px inherit; white-space:nowrap; }
+  #linkBox .row button:hover { color:var(--strong); }
+  #linkBox .row button.primary { background:var(--accent); color:#fff; border-color:transparent; }
+  #linkBox .row button.danger { color:var(--accent); }
   @media (max-width:640px) { #sheet { padding:64px 22px 160px; } #doc h1 { font-size:calc(26px * var(--z)); } }
 </style>
 </head>
@@ -106,18 +148,31 @@
 </div></div>
 
 <div id="pill">
-  <button class="b" data-act="b" title="Bold (⌘B)">B</button>
-  <button class="i" data-act="i" title="Italic (⌘I)">I</button>
-  <button data-act="h" title="Heading">H</button>
-  <button data-act="ul" title="List">&#9776;</button>
-  <button data-act="code" title="Inline code">&lt;/&gt;</button>
-  <button data-act="link" title="Link" aria-label="Link"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l2.1-2.1a2.8 2.8 0 0 0-4-4L7.7 4.3"/><path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.3 8.7a2.8 2.8 0 0 0 4 4l1-1"/></svg></button>
-  <span class="sep"></span>
   <button data-copy="md" title="Copy Markdown (raw source)" aria-label="Copy Markdown"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 5.5V4.2A1.7 1.7 0 0 0 8.8 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v4.6a1.7 1.7 0 0 0 1.7 1.7h1.3"/></svg></button>
   <button data-copy="path" title="Copy file path" aria-label="Copy file path"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 4.5 7 8l-3.5 3.5"/><path d="M8.5 12h5"/></svg></button>
   <span class="sep"></span>
   <button id="mInfo" title="Document info">&#8505;</button>
   <button id="mMore" title="More">&#8942;</button>
+</div>
+
+<div id="bubble" hidden>
+  <button class="b" data-act="b" title="Bold (⌘B)">B</button>
+  <button class="i" data-act="i" title="Italic (⌘I)">I</button>
+  <button data-act="code" title="Inline code">&lt;/&gt;</button>
+  <button class="s" data-act="strike" title="Strikethrough">S</button>
+  <button data-act="link" title="Link (⌘K)" aria-label="Link"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4a2.8 2.8 0 0 0 4 0l2.1-2.1a2.8 2.8 0 0 0-4-4L7.7 4.3"/><path d="M9.4 6.6a2.8 2.8 0 0 0-4 0L3.3 8.7a2.8 2.8 0 0 0 4 4l1-1"/></svg></button>
+  <span class="sep"></span>
+  <button id="mBlock" title="Block format" aria-label="Block format">&#182;</button>
+</div>
+<div id="blockMenu" hidden>
+  <button data-act="h1">Heading 1</button>
+  <button data-act="h2">Heading 2</button>
+  <button data-act="h3">Heading 3</button>
+  <button data-act="p">Paragraph</button>
+  <button data-act="ul">&bull; List</button>
+  <button data-act="ol">1. List</button>
+  <button data-act="quote">Quote</button>
+  <button data-act="pre">Code block</button>
 </div>
 
 <div class="panel" id="pInfo" hidden>
@@ -146,9 +201,13 @@
 </div>
 
 <div id="linkBox" hidden>
-  <h4 style="margin:0 0 8px; font-size:12px; letter-spacing:.09em; color:var(--muted)">Link URL</h4>
+  <h4 id="linkHeading">Link</h4>
+  <p class="lbl">Text</p>
+  <div id="linkText"></div>
+  <p class="lbl">URL</p>
   <input id="linkUrl" placeholder="https://example.com">
-  <div class="row"><button id="linkApply">Apply</button><button id="linkCancel">Cancel</button></div>
+  <div class="row"><button id="linkApply" class="primary">Apply</button><button id="linkUnlink" class="danger">Unlink</button></div>
+  <div class="row"><button id="linkCopy">Copy URL</button><button id="linkOpen">Open</button><button id="linkCancel">Cancel</button></div>
 </div>
 
 <div id="status"></div>
@@ -207,7 +266,13 @@ function now() { return new Date().toLocaleTimeString([], {hour:'2-digit',minute
 /* ---------- markdown -> HTML (render once, then edit that DOM in place) ---------- */
 function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
   .replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-function safeUrl(u) { return /^(https?:|mailto:|#|\/|\.\/|\.\.\/)/i.test(u.trim()) ? esc(u.trim()) : '#'; }
+/* One allowlist shared by the renderer and the link editor, so an href the
+   editor writes is never mangled back to '#' on the next load. */
+function urlAllowed(u) {
+  const t = String(u).trim();
+  return !/\s/.test(t) && /^(https?:|ftp:|mailto:|tel:|#|\/|\.\/|\.\.\/)/i.test(t);
+}
+function safeUrl(u) { return urlAllowed(u) ? esc(u.trim()) : '#'; }
 function inline(s) {
   const codes = [];
   s = s.replace(/`([^`\n]+)`/g, (_,c) => { codes.push('<code>'+esc(c)+'</code>'); return '\u0001'+(codes.length-1)+'\u0001'; });
@@ -539,21 +604,186 @@ const acts = {
   b: () => fmt('bold'), i: () => fmt('italic'), h: cycleHeading,
   ul: () => fmt('insertUnorderedList'), ol: () => fmt('insertOrderedList'),
   code: () => wrapInline('code'), strike: () => fmt('strikeThrough'),
-  h1: () => formatBlock('h1'), h3: () => formatBlock('h3'),
+  h1: () => formatBlock('h1'), h2: () => formatBlock('h2'), h3: () => formatBlock('h3'),
+  p: () => formatBlock('p'),
   quote: () => formatBlock('blockquote'), pre: () => formatBlock('pre'),
-  link: openLinkBox
+  link: () => openLinkEditor({focusUrl:true})
 };
-function openLinkBox() { const s = window.getSelection(); if (!s.rangeCount) return; pendingLinkRange = s.getRangeAt(0).cloneRange(); $('#linkBox').hidden = false; $('#linkUrl').focus(); }
-$('#linkBox').addEventListener('mousedown', e => e.preventDefault());
+
+/* ---------- inline selection toolbar ----------
+   Formatting is chunk-scoped, so it lives in a bubble anchored to the
+   selection. Document-scoped actions stay in the upper-right pill. */
+const bubble = $('#bubble'), blockMenu = $('#blockMenu'), linkBox = $('#linkBox');
+let selecting = false, bubbleTimer = null, bubbleRange = null, suppressUntil = 0;
+
+function selectionInDoc() {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed) return null;
+  const r = s.getRangeAt(0);
+  return doc.contains(r.commonAncestorContainer) ? r : null;
+}
+function hideBubble() {
+  bubble.hidden = true; blockMenu.hidden = true; bubbleRange = null;
+}
+function positionBubble(r) {
+  const rect = r.getBoundingClientRect();
+  if (!rect || (!rect.width && !rect.height)) { hideBubble(); return; }
+  bubble.hidden = false;
+  const w = bubble.offsetWidth, h = bubble.offsetHeight;
+  let left = rect.left + rect.width / 2 - w / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  let top = rect.top - h - 9;
+  if (top < 8) top = rect.bottom + 9;
+  bubble.style.left = Math.round(left) + 'px';
+  bubble.style.top = Math.round(top) + 'px';
+  bubbleRange = r.cloneRange();
+}
+function maybeShowBubble() {
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => {
+    if (selecting || Date.now() < suppressUntil || !linkBox.hidden) { hideBubble(); return; }
+    const r = selectionInDoc();
+    if (!r) { hideBubble(); return; }
+    positionBubble(r);
+  }, 140);
+}
+function toggleBlockMenu() {
+  if (!blockMenu.hidden) { blockMenu.hidden = true; return; }
+  const br = bubble.getBoundingClientRect();
+  blockMenu.hidden = false;
+  const w = blockMenu.offsetWidth, h = blockMenu.offsetHeight;
+  const left = Math.max(8, Math.min(br.left, window.innerWidth - w - 8));
+  let top = br.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, br.top - h - 6);
+  blockMenu.style.left = Math.round(left) + 'px';
+  blockMenu.style.top = Math.round(top) + 'px';
+}
+function runAct(act) {
+  if (act === 'link') { openLinkEditor({focusUrl:true}); hideBubble(); return; }
+  if (!acts[act]) return;
+  suppressUntil = Date.now() + 350;
+  acts[act](); markChanged(); pushHistory();
+  hideBubble();
+}
+
+/* ---------- link editor: create / inspect / edit / unlink ---------- */
+let linkAnchor = null, linkRange = null;
+function anchorFrom(node) {
+  let n = node;
+  if (n && n.nodeType === 3) n = n.parentNode;
+  const a = n && n.closest ? n.closest('a') : null;
+  return (a && doc.contains(a)) ? a : null;
+}
+function currentAnchor() {
+  const s = window.getSelection();
+  return s && s.rangeCount ? anchorFrom(s.getRangeAt(0).commonAncestorContainer) : null;
+}
+function positionLinkBox(target) {
+  linkBox.hidden = false;                       // measure before placing
+  const w = linkBox.offsetWidth, h = linkBox.offsetHeight;
+  const rect = target && target.getBoundingClientRect ? target.getBoundingClientRect() : null;
+  let left = rect ? rect.left : (window.innerWidth - w) / 2;
+  let top = rect ? rect.bottom + 8 : 60;
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  if (top + h > window.innerHeight - 8) top = Math.max(8, (rect ? rect.top : 60) - h - 8);
+  linkBox.style.left = Math.round(left) + 'px';
+  linkBox.style.top = Math.round(top) + 'px';
+}
+function openLinkEditor(opts) {
+  opts = opts || {};
+  const s = window.getSelection();
+  const a = opts.anchor || currentAnchor();
+  linkAnchor = a;
+  linkRange = s && s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
+  const txt = a ? a.textContent : (s ? s.toString() : '');
+  $('#linkHeading').textContent = a ? 'Edit link' : 'Add link';
+  $('#linkText').textContent = txt.trim() || '(no text selected)';
+  $('#linkUrl').value = a ? (a.getAttribute('href') || '') : '';
+  $('#linkUnlink').hidden = !a;
+  $('#linkCopy').hidden = !a;
+  $('#linkOpen').hidden = !a;
+  hideBubble();
+  positionLinkBox(a || linkRange);
+  linkBox.hidden = false;
+  /* No autofocus on a link click: the caret stays in the document so the
+     link text remains editable inline. ⌘K / Edit focuses the URL field. */
+  if (opts.focusUrl) $('#linkUrl').focus();
+}
+function closeLinkBox() {
+  linkBox.hidden = true; linkAnchor = null; linkRange = null;
+}
+linkBox.addEventListener('mousedown', e => {
+  /* The URL input must be able to take focus; buttons must NOT steal the
+     document selection (createLink needs the range saved at open time). */
+  if (!e.target.closest('input')) e.preventDefault();
+});
 $('#linkApply').onclick = () => {
-  const u = $('#linkUrl').value.trim();
-  if (u && pendingLinkRange) {
-    const s = window.getSelection(); s.removeAllRanges(); s.addRange(pendingLinkRange);
-    fmt('createLink', u); doc.focus(); markChanged(); pushHistory();
-  }
-  $('#linkBox').hidden = true; pendingLinkRange = null;
+  const u = linkTarget($('#linkUrl').value);
+  if (!u) { flash('Enter a valid URL'); return; }
+  pushHistory();
+  if (linkAnchor) {
+    linkAnchor.setAttribute('href', u);       // keeps nested inline formatting
+  } else if (linkRange) {
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(linkRange);
+    fmt('createLink', u);
+  } else { closeLinkBox(); return; }
+  markChanged(); pushHistory();
+  closeLinkBox(); flash('Link updated');
 };
-$('#linkCancel').onclick = () => { $('#linkBox').hidden = true; pendingLinkRange = null; };
+$('#linkUnlink').onclick = () => {
+  if (!linkAnchor) return;
+  pushHistory();
+  const parent = linkAnchor.parentNode;
+  while (linkAnchor.firstChild) parent.insertBefore(linkAnchor.firstChild, linkAnchor);
+  linkAnchor.remove();                         // keep the text, drop the link
+  markChanged(); pushHistory();
+  closeLinkBox(); flash('Link removed');
+};
+$('#linkCopy').onclick = () => {
+  if (linkAnchor) copyText(linkAnchor.getAttribute('href') || '', 'link URL to clipboard');
+};
+$('#linkOpen').onclick = () => {
+  if (!linkAnchor) return;
+  const u = linkTarget(linkAnchor.getAttribute('href') || '');
+  if (!u) { flash('Link has no valid URL'); return; }
+  if (NATIVE) window.webkit.messageHandlers.native.postMessage({type:'openLink', url:u});
+  else window.open(u, '_blank', 'noopener,noreferrer');
+};
+$('#linkCancel').onclick = closeLinkBox;
+
+bubble.addEventListener('mousedown', e => e.preventDefault());
+bubble.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'mBlock') { toggleBlockMenu(); return; }
+  runAct(b.dataset.act);
+});
+blockMenu.addEventListener('mousedown', e => e.preventDefault());
+blockMenu.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  runAct(b.dataset.act);
+});
+doc.addEventListener('mousedown', () => { selecting = true; });
+document.addEventListener('mouseup', () => { selecting = false; maybeShowBubble(); });
+document.addEventListener('selectionchange', maybeShowBubble);
+$('#stage').addEventListener('scroll', () => {
+  if (!bubble.hidden && bubbleRange) positionBubble(bubbleRange);
+}, {passive:true});
+window.addEventListener('resize', () => {
+  if (!bubble.hidden && bubbleRange) positionBubble(bubbleRange);
+});
+document.addEventListener('mousedown', e => {
+  if (!e.target.closest('#linkBox')) closeLinkBox();
+  if (!e.target.closest('#bubble') && !e.target.closest('#blockMenu')) hideBubble();
+}, true);
+/* A click inside a rendered link exposes its text + URL without stealing the
+   caret: the editor appears on the next tick with no autofocus. */
+doc.addEventListener('click', e => {
+  const a = anchorFrom(e.target);
+  if (!a) return;
+  const s = window.getSelection();
+  if (s && !s.isCollapsed) return;
+  setTimeout(() => openLinkEditor({anchor:a}), 0);
+});
 
 $('#pill').addEventListener('mousedown', e => e.preventDefault());
 $('#pill').addEventListener('click', e => {
@@ -561,16 +791,16 @@ $('#pill').addEventListener('click', e => {
   /* Copy actions read state only — never mark the document changed. */
   if (b.dataset.copy === 'md') { copyMarkdown(); return; }
   if (b.dataset.copy === 'path') { copyPath(); return; }
-  if (acts[b.dataset.act]) { acts[b.dataset.act](); markChanged(); pushHistory(); }
 });
 $('#pMore').addEventListener('mousedown', e => e.preventDefault());
 $('#pMore').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !b.dataset.act) return;
-  acts[b.dataset.act](); markChanged(); pushHistory();
+  runAct(b.dataset.act);
 });
 function togglePanel(id) {
   const p = $('#'+id), was = p.hidden;
   document.querySelectorAll('.panel').forEach(x => x.hidden = true);
+  closeLinkBox(); hideBubble();
   p.hidden = !was; if (!p.hidden) updateInfo();
 }
 $('#mInfo').onclick = () => togglePanel('pInfo');
@@ -768,7 +998,7 @@ function linkTarget(raw) {
   if (raw == null) return null;
   const t = String(raw).trim();
   if (!t || /\s/.test(t)) return null;
-  if (/^(https?:\/\/|mailto:|tel:|ftp:\/\/|\/|\.\/|\.\.\/|#)/i.test(t)) return t;
+  if (urlAllowed(t)) return t;
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/i.test(t)) return 'https://' + t;
   return null;
 }
@@ -860,6 +1090,16 @@ if (NATIVE) $('#doSettings').hidden = false;
 document.addEventListener('keydown', e => {
   const k = (e.key || '').toLowerCase(), mod = e.metaKey || e.ctrlKey;
   const inField = /^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') && !doc.contains(e.target);
+  if (k === 'escape') {
+    hideBubble(); closeLinkBox();
+    document.querySelectorAll('.panel').forEach(x => x.hidden = true);
+    return;
+  }
+  /* In the native app AppKit owns ⌘K through Edit > Edit Link…; leaving this
+     handler unguarded also covers browser mode and is idempotent if both fire. */
+  if (mod && !inField && k === 'k') {
+    e.preventDefault(); e.stopPropagation(); openLinkEditor({focusUrl:true}); return;
+  }
   if (mod && !inField && k === 'z') {
     e.preventDefault(); e.stopPropagation();
     e.shiftKey ? redo() : undo(); return;

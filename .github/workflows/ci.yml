@@ -30,6 +30,7 @@ jobs:
           node scripts/verify-lists.mjs
           node scripts/verify-features.mjs
           node scripts/verify-copy.mjs
+          node scripts/verify-inline.mjs
 
       - name: Build (ad-hoc, no secrets)
         run: |
