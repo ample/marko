@@ -9,11 +9,14 @@
     --bg:#ffffff; --fg:#374151; --strong:#111827; --muted:#8a8f98;
     --accent:#d9534f; --line:#e6e7ea; --code:#f4f5f6; --panel:#ffffff;
     --shadow:0 6px 24px rgba(0,0,0,.09);
+    --task-border:#9aa0a6;
+    --task-check:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Cpath%20d='M3%208.5l3.2%203.2L13%205'%20fill='none'%20stroke='%23fff'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E");
     --z:1;
   }
   html[data-theme="dark"] {
     --bg:#1c1c1e; --fg:#d3d3d8; --strong:#f5f5f7; --muted:#8e8e93;
     --accent:#ff6b61; --line:#343438; --code:#2a2a2e; --panel:#262628;
+    --task-border:#6e7177;
     --shadow:0 6px 24px rgba(0,0,0,.45);
   }
   * { box-sizing:border-box; }
@@ -53,9 +56,26 @@
      from re-introducing a left margin and outdenting past the bullet. */
   #doc li > p, #doc li > div { margin:0; min-height:0; }
   #doc li::marker { color:var(--accent); font-weight:700; }
-  /* Task lists show the checkbox INSTEAD of the bullet, in the bullet's slot. */
-  #doc li.task { list-style:none; margin-left:-1.5em; }
-  #doc li.task input[type=checkbox] { margin-right:.5em; accent-color:var(--accent); }
+  /* Task lists show the checkbox INSTEAD of the bullet, in the bullet's slot.
+     padding-left plus an out-of-flow checkbox gives a Bear-style hanging indent:
+     wrapped lines align with the first line of text, not with the checkbox. */
+  #doc li.task { list-style:none; margin-left:-1.5em; padding-left:1.6em; position:relative; }
+  #doc li.task input[type=checkbox] {
+    -webkit-appearance:none; appearance:none;
+    position:absolute; left:0; top:.3em;
+    font-size:inherit;
+    width:1.05em; height:1.05em; margin:0; box-sizing:border-box;
+    border:1.5px solid var(--task-border); border-radius:.3em;
+    background:transparent; cursor:pointer;
+  }
+  #doc li.task input[type=checkbox]:checked {
+    border-color:var(--accent); background-color:var(--accent);
+    background-image:var(--task-check); background-position:center;
+    background-size:78%; background-repeat:no-repeat;
+  }
+  #doc li.task input[type=checkbox]:focus-visible {
+    outline:2px solid var(--accent); outline-offset:2px;
+  }
   #doc blockquote { margin:0 0 1.05em; padding:.1em 0 .1em 1.1em; border-left:3px solid var(--accent); color:var(--muted); }
   /* "---" expands into a full-width, deliberately minimal rule. */
   #doc hr { width:100%; border:0; border-top:1px solid var(--line); margin:2em 0; }
@@ -414,7 +434,7 @@ function mdToHtml(src) {
       const body = items.map(raw => {
         const task = raw.match(/^\[([ xX])\]\s*(.*)$/);
         const t = task
-          ? '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'> '+inline(task[2])
+          ? '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'>'+inline(task[2])
           : inline(raw);
         return '<li'+(task ? ' class=\"task\"' : '')+'>'+t+'</li>';
       }).join('');
@@ -1092,6 +1112,33 @@ function tryAutoList() {
   pushHistory();                                   // converted list
   return true;
 }
+/* Typing "- [ ]" (also "* [ ]", "1. [ ]", "- [x]") becomes a real checkbox
+   the instant the closing "]" is typed. The "- " / "1. " part is already
+   consumed by tryAutoList(), so the fresh <li> holds just "[" / "[ " / "[x". */
+function tryAutoTask(key) {
+  if (key !== ']') return false;
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed) return false;
+  const a = s.anchorNode;
+  if (!a || a.nodeType !== 3 || !doc.contains(a) || s.anchorOffset !== a.nodeValue.length) return false;
+  const li = closestTag(a, 'LI');
+  if (!li || li.classList.contains('task')) return false;
+  const m = /^[ \t\u00a0]*\[([ xX\u00a0]?)$/.exec(a.nodeValue);
+  if (!m || li.textContent !== a.nodeValue) return false;
+  pushHistory();                                   // literal "[ ]", for undo
+  const host = a.parentNode;
+  a.nodeValue = '';
+  li.classList.add('task');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  if (m[1].toLowerCase() === 'x') cb.setAttribute('checked', '');
+  host.insertBefore(cb, a);
+  const r = document.createRange(); r.setStart(a, 0); r.collapse(true);
+  s.removeAllRanges(); s.addRange(r);
+  markChanged();
+  pushHistory();                                   // converted checkbox
+  return true;
+}
 /* Three identical markers on an otherwise-empty line expand into a full-width
    horizontal rule. Trigger on the THIRD keystroke, so "---" transforms as it is
    typed; the caret lands in a fresh paragraph so typing can continue. */
@@ -1125,10 +1172,29 @@ doc.addEventListener('keydown', e => {
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed) return;
   if (e.key === ' ') { if (tryAutoList()) e.preventDefault(); return; }
+  if (e.key === ']' && tryAutoTask(']')) { e.preventDefault(); return; }
   if (tryAutoRule(e.key)) { e.preventDefault(); return; }
   const li = closestTag(s.anchorNode, 'LI');
   if (!li) return;
   const list = li.parentElement;
+  /* Enter inside a task item continues the checklist: a fresh unchecked box,
+     with any text after the caret carried into the new item. */
+  if (e.key === 'Enter' && li.classList.contains('task')) {
+    e.preventDefault(); pushHistory();
+    const r = s.getRangeAt(0), tail = r.cloneRange();
+    tail.selectNodeContents(li); tail.setStart(r.endContainer, r.endOffset);
+    const frag = tail.extractContents();
+    frag.querySelectorAll('input[type=checkbox]').forEach(n => n.remove());
+    const nli = document.createElement('li');
+    nli.className = 'task';
+    const cb = document.createElement('input'); cb.type = 'checkbox';
+    nli.appendChild(cb); nli.appendChild(frag);
+    const tn = document.createTextNode(''); nli.appendChild(tn);
+    li.after(nli);
+    const rr = document.createRange(); rr.setStart(tn, 0); rr.collapse(true);
+    s.removeAllRanges(); s.addRange(rr);
+    markChanged(); pushHistory(); return;
+  }
   if (e.key === 'Enter' && li === list.lastElementChild && !li.textContent.trim()) {
     e.preventDefault(); pushHistory();
     const p = document.createElement('p'); p.appendChild(document.createTextNode(''));
