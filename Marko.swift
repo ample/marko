@@ -764,6 +764,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
        synthetic input events. This exercises the same functions the keystroke
        handlers call, inside the actual WKWebView that ships in the app. */
     func runEditingSelfTest() {
+        /* A real WKWebView snapshot of the final selftest DOM (an empty bullet)
+           lets us verify the ::marker is actually painted, not just that the
+           DOM contains a placeholder. Only ever runs under --selftest. */
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let web = self?.active?.web else { return }
+            let cfg = WKSnapshotConfiguration()
+            cfg.rect = CGRect(x: 0, y: 0, width: 520, height: 150)
+            web.takeSnapshot(with: cfg) { image, err in
+                guard let img = image, let tiff = img.tiffRepresentation,
+                      let rep = NSBitmapImageRep(data: tiff),
+                      let png = rep.representation(using: .png, properties: [:]) else {
+                    debugLog("SNAPSHOT failed \(err?.localizedDescription ?? "unknown")")
+                    return
+                }
+                try? png.write(to: URL(fileURLWithPath: "/tmp/marko-wk-snapshot.png"))
+                debugLog("SNAPSHOT ok")
+            }
+        }
         active?.eval("""
         (function(){
           const out = [];
@@ -807,6 +825,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           out.push('listBelow=' + uls.length + '/' +
             (cp && uls[1] && uls[1].contains(cp) ? 'caretInNew' : 'caretLost'));
           out.push('listBelowRT=' + (mdToHtml(docToMarkdown()).match(/<ul/g) || []).length);
+          // Two lists back-to-back must be visually flush (no phantom gap).
+          doc.innerHTML = mdToHtml('- a\\n\\n* b\\n');
+          const twoUls = doc.querySelectorAll('ul');
+          const listGap = twoUls.length === 2
+            ? Math.round(twoUls[1].getBoundingClientRect().top - twoUls[0].getBoundingClientRect().bottom)
+            : -999;
+          out.push('listGap=' + listGap);
+          // Whitespace-only <li> vs a non-breaking placeholder, in THIS WebView.
+          const markerProbe = (txt) => {
+            doc.innerHTML = '';
+            const u = document.createElement('ul'), l = document.createElement('li');
+            l.appendChild(document.createTextNode(txt)); u.appendChild(l); doc.appendChild(u);
+            return Math.round(l.getBoundingClientRect().height) + '/' + getComputedStyle(l, '::marker').display;
+          };
+          out.push('markerPlain=' + markerProbe(' '));
+          out.push('markerNbsp=' + markerProbe('\\u00a0'));
+          // Control: the OLD state (plain collapsible space, no min-height).
+          out.push('markerOld=' + (() => {
+            doc.innerHTML = '';
+            const u = document.createElement('ul'), l = document.createElement('li');
+            l.appendChild(document.createTextNode(' '));
+            l.style.minHeight = '0';
+            u.appendChild(l); doc.appendChild(u);
+            return Math.round(l.getBoundingClientRect().height) + '/' + getComputedStyle(l, '::marker').display;
+          })());
+          // A fresh input-rule list item must use the non-breaking placeholder.
+          doc.innerHTML = '<p>-</p>'; caret(doc.querySelector('p').firstChild, 1);
+          tryInputRule();
+          const fli = doc.querySelector('li');
+          out.push('freshLi=' + (fli && fli.firstChild ? fli.firstChild.nodeValue.charCodeAt(0) : 0) +
+                   '/minH=' + (fli ? getComputedStyle(fli).minHeight : 'na'));
           clearTimeout(saveTimer);
           window.webkit.messageHandlers.native.postMessage({type:'log',
             text:'SELFTEST EDIT ' + out.join(' | ')});

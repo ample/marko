@@ -51,7 +51,12 @@
   #doc em,#doc i { font-style:italic; }
   #doc del,#doc s { opacity:.6; }
   #doc ul,#doc ol { margin:0 0 1.05em; padding-left:1.5em; }
-  #doc li { margin:.22em 0; }
+  /* Two lists back to back are one visual run of bullets. Without this the
+     first list's bottom margin creates an empty, uneditable gap that looks
+     like a blank line. The second list pulls up by exactly that amount. */
+  #doc ul + ul, #doc ul + ol, #doc ol + ul, #doc ol + ol { margin-top:-1.05em; }
+  /* An empty <li> still needs a line box or WebKit drops its ::marker. */
+  #doc li { margin:.22em 0; min-height:1em; }
   /* contenteditable can wrap an item's text in a <p>/<div>; keep those blocks
      from re-introducing a left margin and outdenting past the bullet. */
   #doc li > p, #doc li > div { margin:0; min-height:0; }
@@ -506,7 +511,9 @@ function mdToHtml(src) {
         const t = task
           ? '<input type="checkbox"'+(task[1].toLowerCase()==='x'?' checked':'')+'>'+inline(task[2])
           : inline(raw);
-        return '<li'+(task ? ' class=\"task\"' : '')+'>'+t+'</li>';
+        /* A bare &nbsp; keeps the ::marker painted in WebKit; inlineMd()
+           normalizes it and listMd() trims, so it never reaches the file. */
+        return '<li'+(task ? ' class=\"task\"' : '')+'>'+(t || '&nbsp;')+'</li>';
       }).join('');
       const ltag = ordered ? 'ol' : 'ul';
       const lattr = ordered
@@ -518,7 +525,10 @@ function mdToHtml(src) {
     while (i < lines.length && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
     out.push('<p>'+paragraphHtml(buf)+'</p>');
   }
-  return out.join('\n');
+  /* Join with NO separator: a '\n' text node between block elements is an
+     uneditable phantom line in a contenteditable, and it breaks the adjacent
+     sibling selectors that collapse the gap between two lists. */
+  return out.join('');
 }
 
 /* ---------- DOM -> markdown (only used after an actual edit) ---------- */
@@ -1151,10 +1161,11 @@ function caretIn(el) {
   const r = document.createRange(); r.setStart(el.firstChild, 0); r.collapse(true);
   const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
 }
-/* A heading whose only content is whitespace makes WebKit/Chrome insert the
-   first typed characters as a SIBLING BEFORE it. A non-breaking placeholder
-   (which inlineMd() normalizes to a plain space, and blockMd() trims) keeps
-   the caret inside the heading. */
+/* A block whose only content is whitespace makes WebKit insert the first
+   typed characters as a SIBLING BEFORE it (headings/quotes) or drop the list
+   ::marker entirely (list items). A non-breaking placeholder keeps the caret
+   inside the block and keeps the marker painted; inlineMd() normalizes it to
+   a plain space and blockMd()/listMd() trim it, so it never reaches the file. */
 function caretInNonEmpty(el) {
   doc.focus();
   const t = document.createTextNode('\u00a0');
@@ -1348,9 +1359,10 @@ function tryInputRule() {
        second "1." list below an existing one must not silently continue it. */
     if (rule.kind === 'ol') node.setAttribute('start', String(rule.start));
     const li = document.createElement('li');
-    /* A single space keeps the item non-empty, so WebKit always paints the
-       ::marker. listMd() trims it, so nothing reaches the saved file. */
-    li.appendChild(document.createTextNode(' '));
+    /* The nbsp placeholder is added by caretInNonEmpty(), which also puts
+       the caret AFTER it. Putting a regular space (or the caret before the
+       placeholder) breaks the "- [ ]" checkbox rule and lets WebKit collapse
+       the space away, dropping the ::marker until the user types. */
     node.appendChild(li);
     if (ctx.block) doc.replaceChild(node, ctx.block); else doc.replaceChild(node, ctx.a);
     /* A typed marker is an explicit NEW list; never fold it into the one
@@ -1362,7 +1374,7 @@ function tryInputRule() {
     const adjacent = [node.previousElementSibling, node.nextElementSibling]
       .some(s => s && s.tagName === node.tagName);
     if (adjacent) node.setAttribute('data-marko-restart', '1');
-    caretIn(li);
+    caretInNonEmpty(li);
   } else {
     const node = document.createElement(rule.kind === 'heading' ? 'h' + rule.level : 'blockquote');
     if (ctx.block) doc.replaceChild(node, ctx.block); else doc.replaceChild(node, ctx.a);

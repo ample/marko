@@ -41,6 +41,8 @@ Xcode project, no Electron, no Rust.
 - A bullet list typed directly below another bullet list stays a separate
   list; Marko saves the second one with `*` bullets so the break survives
   reload (Markdown has no other way to express two adjacent unordered lists).
+- Two adjacent lists render flush with no blank, uneditable gap, and an
+  empty list item always shows its bullet before you type anything.
 - Quitting (⌘Q) or closing a window with unsaved changes prompts Save / Discard / Cancel; browser tabs get the same guard.
 - File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
 - Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.

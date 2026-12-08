@@ -73,6 +73,10 @@ for label, cond in [
         'listBelow=2/caretInNew' in edit_line),
     ('list-below break survives a render round trip',
         'listBelowRT=2' in edit_line),
+    ('adjacent lists have no phantom gap in WKWebView', 'listGap=0' in edit_line),
+    ('fresh list item uses a non-breaking placeholder in WKWebView',
+        'freshLi=160/' in edit_line and 'minH=na' not in edit_line),
+    ('WKWebView marker snapshot captured', 'SNAPSHOT ok' in text),
 ]:
     checks.append((label, bool(cond)))
 

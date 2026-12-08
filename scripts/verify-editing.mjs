@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Pure regression checks for the 1.10.0/1.10.1 editing-experience passes.
+/* Pure regression checks for the 1.10.0–1.10.2 editing-experience passes.
  *
  * The renderer block in index.html is pure string -> string, so it runs in a
  * bare vm with no DOM. Everything else here is an assertion on the source
@@ -79,8 +79,12 @@ check('same bullet char across a blank line stays one list', () => {
   assert.equal((mdToHtml('* a\n\n* b\n').match(/<ul/g) || []).length, 1);
 });
 check('a bare marker is still an empty list item', () => {
-  assert.match(mdToHtml('-\n'), /<ul><li><\/li><\/ul>/);
-  assert.match(mdToHtml('1.\n'), /<ol><li><\/li><\/ol>/);
+  assert.match(mdToHtml('-\n'), /<ul><li>&nbsp;<\/li><\/ul>/);
+  assert.match(mdToHtml('1.\n'), /<ol><li>&nbsp;<\/li><\/ol>/);
+});
+check('renderer emits no stray whitespace text nodes between blocks', () => {
+  assert.doesNotMatch(mdToHtml('- a\n\n* b\n'), /<\/ul>\n<ul/);
+  assert.doesNotMatch(mdToHtml('a\n\nb\n'), /<\/p>\n<p/);
 });
 check('an empty restarted list still makes two lists', () => {
   assert.equal((mdToHtml('- one\n\n*\n').match(/<ul/g) || []).length, 2);
@@ -149,6 +153,10 @@ included('pasteHTML:', 'native HTML clipboard bridge');
 included("addEventListener('beforeunload'", 'browser unsaved-changes guard');
 included('function hasUnsavedChanges()', 'unsaved state exposed to the guard');
 included('data-marko-restart', 'explicit list restarts are marked');
+included('margin-top:-1.05em', 'adjacent lists have no phantom gap');
+included('#doc li { margin:.22em 0; min-height:1em; }', 'empty li keeps a line box');
+included("return out.join('');", 'renderer joins blocks without stray text nodes');
+included('caretInNonEmpty(li)', 'fresh list item uses a non-breaking placeholder');
 check('source: input rule never eagerly merges the new list', () => {
   assert.doesNotMatch(html, /caretIn\(li\);\s*mergeAdjacentLists\(\)/);
 });

@@ -14,6 +14,7 @@
  *   4. ## / > input rules
  *   5. "1." list markers and a second ordered list below an existing one
  *   6. a new bullet list below an existing one keeps its caret (1.10.1)
+ *   7. adjacent lists are flush and an empty bullet is always painted (1.10.2)
  */
 (() => {
   const q = window.__qa = {};
@@ -184,6 +185,31 @@
   T('empty restarted list reloads as two lists',
     d.querySelectorAll('ul').length === 2, html());
   T('empty restarted list markdown is byte-stable', md() === emptyMd, JSON.stringify(md()));
+
+  /* ---- 7. Adjacent lists flush + bullet always painted (1.10.2) ---- */
+  q.reset(''); q.type('- '); q.type('aaa'); q.enter(false); q.type('bbb');
+  q.enter(false); q.enter(false); q.type('* '); q.type('ccc');
+  const ua = d.querySelectorAll('ul');
+  const gapPx = +(ua[1].getBoundingClientRect().top - ua[0].getBoundingClientRect().bottom).toFixed(1);
+  T('adjacent lists have zero phantom gap', Math.abs(gapPx) < 1, gapPx);
+  T('no stray whitespace text nodes between blocks',
+    [...d.childNodes].filter(n => n.nodeType === 3).length === 0, html());
+  const savedMd7 = md(); q.reset(savedMd7);
+  const ub = d.querySelectorAll('ul');
+  T('gap stays zero after save/reload',
+    Math.abs(ub[1].getBoundingClientRect().top - ub[0].getBoundingClientRect().bottom) < 1, html());
+  T('no stray text nodes after reload',
+    [...d.childNodes].filter(n => n.nodeType === 3).length === 0, html());
+  q.reset(''); q.type('* ');
+  const fresh = d.querySelector('li');
+  T('fresh bullet uses a non-breaking placeholder',
+    fresh && fresh.firstChild && fresh.firstChild.nodeValue.charCodeAt(0) === 160, html());
+  T('fresh bullet li has a line box',
+    fresh && parseFloat(getComputedStyle(fresh).minHeight) > 0, html());
+  q.type('hello');
+  T('typing after the placeholder serializes cleanly', md() === '- hello\n', JSON.stringify(md()));
+  T('empty list renders with a placeholder too',
+    /<li>&nbsp;<\/li>/.test(mdToHtml('-\n')), mdToHtml('-\n'));
 
   const failed = R.filter(r => !r.pass);
   return { total: R.length, passed: R.length - failed.length, failed: failed.length, results: R };
