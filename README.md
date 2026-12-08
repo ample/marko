@@ -66,10 +66,33 @@ node scripts/verify-task-info.mjs  # task lists, checkbox persistence, document 
 node scripts/verify-menu-layout.mjs # Format menu, overflow gating, table widths, icon grid
 node scripts/verify-checkbox-ux.mjs # Bear-style checkboxes, hanging indent, - [ ] input rule
 node scripts/verify-editing.mjs  # hard breaks, input rules, list restarts, paste normalization
+node scripts/verify-markdown-spec.mjs  # CommonMark block invariants
 python3 scripts/native-selftest.py  # quit/close guard + editing rules in the built WKWebView (local GUI session only)
 ```
 `scripts/editing-qa.js` is a browser harness: load `index.html` in a real
 browser and evaluate the file to run 36 DOM-level editing assertions.
+
+## Markdown conformance
+
+The `.md` file is the source of truth; the editor renders it, but must never
+show a structure Markdown cannot express.
+
+- Headings, lists, quotes, code blocks, tables and rules are **blocks**. A
+  paragraph or heading may contain only inline content. WebKit's native
+  editing commands (`formatBlock`, list insertion, drag/drop) can nest a
+  block inside a paragraph, which would draw a heading on the same line as
+  regular text. `sanitizeBlockStructure()` detects and repairs that on every
+  change; `scripts/verify-markdown-spec.mjs` guards it in CI.
+- Empty list items are written as `- ` / `1. ` (with the space after the
+  marker), never a bare `-` line.
+- `python3 scripts/native-selftest.py` runs the same block checks inside the
+  real WKWebView.
+
+**Known simplification:** a blank line followed by an indented lazy
+continuation (`- item` then blank line then `  continued`) renders as one
+list item on one line rather than a loose list with two paragraphs. Splitting
+it produced outdented bullets (the v1.4.1 bug), so the text is preserved and
+only the loose-list paragraph wrapping is normalized.
 
 Local builds are **ad-hoc signed** — they run on this Mac but Gatekeeper will
 block them on another computer. That is what CI is for.

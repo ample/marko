@@ -15,6 +15,7 @@
  *   5. "1." list markers and a second ordered list below an existing one
  *   6. a new bullet list below an existing one keeps its caret (1.10.1)
  *   7. adjacent lists are flush and an empty bullet is always painted (1.10.2)
+ *   8. CommonMark block invariants (1.10.3)
  */
 (() => {
   const q = window.__qa = {};
@@ -133,7 +134,7 @@
   q.reset(''); q.type('1. ');
   T('1. creates <ol start="1">', /<ol start="1">/.test(html()), html());
   T('empty li is non-empty so marker paints', (d.querySelector('li').textContent || '').length > 0, html());
-  T('empty list serializes to 1.', md() === '1.\n', JSON.stringify(md()));
+  T('empty list serializes to a spec-valid "1. "', md() === '1. \n', JSON.stringify(md()));
   q.type('hello'); q.enter(false); q.type('world'); q.enter(false); q.enter(false);
   q.type('1. '); q.type('second');
   T('second ordered list stays separate', d.querySelectorAll('ol').length === 2, html());
@@ -210,6 +211,59 @@
   T('typing after the placeholder serializes cleanly', md() === '- hello\n', JSON.stringify(md()));
   T('empty list renders with a placeholder too',
     /<li>&nbsp;<\/li>/.test(mdToHtml('-\n')), mdToHtml('-\n'));
+
+  /* ---- 8. CommonMark block invariants (1.10.3) ----
+     A heading is a BLOCK. Markdown can never put an H2 on the same line as
+     regular paragraph text, so the live DOM must never contain one. */
+  const nest = (tag, before) => {
+    q.reset('');
+    const p = document.createElement('p');
+    p.appendChild(document.createTextNode(before));
+    const inner = document.createElement(tag);
+    inner.appendChild(document.createTextNode('something'));
+    p.appendChild(inner); d.appendChild(p); clearTimeout(saveTimer);
+    return p;
+  };
+  nest('h2', 'Dkljhefdlkfjlkfjc ');
+  T('nested block is detected', hasNestedBlock(), html());
+  d.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  T('input event repairs the nested block', !hasNestedBlock(), html());
+  T('repaired doc has no inline heading', !/<h2/.test(html()), html());
+  T('repaired doc is valid Markdown', md() === 'Dkljhefdlkfjlkfjc something\n', JSON.stringify(md()));
+  nest('ul', 'head');
+  T('list nested in a heading is detected', hasNestedBlock(), html());
+  sanitizeBlockStructure();
+  T('repair leaves a structure Markdown can express', !hasNestedBlock(), html());
+  // formatBlock converts WHOLE top-level blocks, never a partial selection.
+  q.reset('alpha beta\n');
+  const nm = q.textNodes()[0], kk = nm.nodeValue.indexOf('beta');
+  const rr = document.createRange(); rr.setStart(nm, kk); rr.setEnd(nm, kk + 4);
+  const ss = getSelection(); ss.removeAllRanges(); ss.addRange(rr);
+  formatBlock('h2');
+  T('formatBlock converts the whole block', html() === '<h2>alpha beta</h2>', html());
+  T('formatBlock never nests a block', !hasNestedBlock(), html());
+  // A heading always stays its own block; text never joins its line.
+  q.reset('## Heading\n\nplain text\n');
+  T('heading and paragraph are separate blocks',
+    html() === '<h2>Heading</h2><p>plain text</p>', html());
+  T('heading + paragraph round-trip is byte-stable', md() === '## Heading\n\nplain text\n', JSON.stringify(md()));
+  // Empty list items are written as valid CommonMark, never a bare marker.
+  q.reset(''); q.type('* ');
+  T('empty list item saves with a space after the marker', md() === '- \n', JSON.stringify(md()));
+  q.reset('1. \n');
+  T('spec-valid empty ordered list is preserved', md() === '1. \n', JSON.stringify(md()));
+  // WebKit can also FAKE a heading with an inline span carrying heading
+  // styles. It has no Markdown meaning and must not survive in the editor.
+  q.reset('Dkljhefdlkfjlkfjc something\n');
+  const pn = d.querySelector('p'); pn.firstChild.nodeValue = 'Dkljhefdlkfjlkfjc ';
+  const fake = document.createElement('span');
+  fake.style.cssText = 'font-size:21px;font-weight:700';
+  fake.textContent = 'something'; pn.appendChild(fake);
+  clearTimeout(saveTimer);
+  T('inline fake heading is detected', hasForeignStructure(), html());
+  d.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  T('inline fake heading is removed', !hasForeignStructure() && !/<span style/.test(html()), html());
+  T('fake heading saves as plain text', md() === 'Dkljhefdlkfjlkfjc something\n', JSON.stringify(md()));
 
   const failed = R.filter(r => !r.pass);
   return { total: R.length, passed: R.length - failed.length, failed: failed.length, results: R };

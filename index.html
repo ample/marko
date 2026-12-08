@@ -645,7 +645,13 @@ function serializeContainer(root) {
     const m = blockMd(n).replace(/(?:[ \t]*\n)+$/, '').trimEnd();
     if (m.trim()) parts.push(m);
   });
-  return parts.join('\n\n').replace(/\n{3,}/g,'\n\n').trimEnd() + (parts.length?'\n':'');
+  let out = parts.join('\n\n').replace(/\n{3,}/g,'\n\n').trimEnd();
+  /* CommonMark requires whitespace after a list marker. Our list serializer
+     emits an empty item as "- ", but trimEnd() eats the trailing space and
+     leaves a bare "-" line, which is NOT a list item in Markdown. Restore it
+     so every file we write is spec-valid ("- " / "* " / "1. "). */
+  out = out.replace(/^([ \t]*)([-*+]|\d+\.)$/gm, '$1$2 ');
+  return out + (parts.length?'\n':'');
 }
 function docToMarkdown() { return serializeContainer(doc); }
 /* Untouched files save back byte-for-byte; only an edited document is serialized. */
@@ -861,7 +867,33 @@ function redo() {
 /* ---------- formatting (applied to the rendered DOM, never to source) ---------- */
 try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) {}
 function fmt(cmd, val) { doc.focus(); try { document.execCommand(cmd, false, val); } catch (e) {} }
-function formatBlock(tag) { try { document.execCommand('formatBlock', false, '<'+tag+'>'); } catch (e) { fmt('formatBlock', tag); } }
+function formatBlock(tag) {
+  /* Block formats must NEVER go through execCommand('formatBlock'): WebKit can
+     wrap only the selected WORDS in a block element, nesting a heading inside
+     a <p>. CommonMark has no such structure. Convert whole top-level blocks. */
+  const before = caretOffset();
+  doc.focus();
+  const s = window.getSelection(); if (!s || !s.rangeCount) return;
+  const pos = caretOffset() ?? before;
+  const r = s.getRangeAt(0), blocks = new Set();
+  [r.startContainer, r.endContainer].forEach(n => {
+    const b = n && topBlock(n);
+    if (b && b.nodeType === 1 && BLOCK_TAGS.test(b.tagName) &&
+        !/^(UL|OL|TABLE|HR)$/.test(b.tagName)) blocks.add(b);
+  });
+  if (!blocks.size) {
+    const b = topBlock(s.anchorNode);
+    if (b && b.nodeType === 1 && !/^(UL|OL|TABLE|HR)$/.test(b.tagName)) blocks.add(b);
+  }
+  if (!blocks.size) return;
+  [...blocks].forEach(b => {
+    const n = document.createElement(tag);
+    while (b.firstChild) n.appendChild(b.firstChild);
+    b.replaceWith(n);
+  });
+  restoreCaret(pos);
+  markChanged(); pushHistory();
+}
 function currentBlock() {
   let n = window.getSelection()?.anchorNode; if (!n) return null;
   if (n.nodeType === 3) n = n.parentNode;
@@ -1519,6 +1551,47 @@ doc.addEventListener('keydown', e => {
   }
 });
 
+/* ---------- CommonMark block invariant ----------
+   Headings, lists, quotes, code, tables and hr are BLOCKS; a paragraph or
+   heading may only contain INLINE content. WebKit can nest a block inside a
+   <p>/<h*> (e.g. execCommand('insertUnorderedList') inside a heading, or a
+   native drag/drop of a heading into a line of text). Such DOM has no
+   Markdown representation and silently loses structure on save, so rebuild
+   from the document's own Markdown, which splits it into valid blocks. */
+const INLINE_ONLY = /^(P|DIV|H[1-6])$/;
+function hasNestedBlock() {
+  return [...doc.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,ul,ol,pre,table,hr,blockquote')]
+    .some(el => {
+      let a = el.parentElement;
+      while (a && a !== doc) {
+        if (INLINE_ONLY.test(a.tagName)) return true;
+        a = a.parentElement;
+      }
+      return false;
+    });
+}
+/* Native editing commands can also FAKE a heading by applying computed
+   heading styles to an inline <span> (font-size / font-weight). That is not a
+   heading in Markdown either -- it is just text with no block structure. Only
+   our own hardbreak marker and table column widths may carry a style. */
+function hasForeignStructure() {
+  if (hasNestedBlock()) return true;
+  return [...doc.querySelectorAll('font, span, [style]')].some(el => {
+    if (/^(TH|TD)$/.test(el.tagName)) return false;          // layout metadata
+    if (el.classList && el.classList.contains('hardbreak') &&
+        el.hasAttribute('data-marko-ui')) return false;       // our UI marker
+    return true;
+  });
+}
+function sanitizeBlockStructure() {
+  if (!hasForeignStructure()) return false;
+  const pos = caretOffset();
+  doc.innerHTML = mdToHtml(docToMarkdown());
+  renderLayouts();                 /* table widths are out-of-band metadata */
+  restoreCaret(pos);
+  return true;
+}
+
 /* ---------- change tracking + save ---------- */
 function markChanged() {
   dirty = true; updateInfo(); 
@@ -1529,7 +1602,10 @@ function markChanged() {
      pop the Save As sheet 900ms after the first keystroke. Wait for Cmd+S. */
   if (cur) saveTimer = setTimeout(save, 900);
 }
-doc.addEventListener('input', () => { markChanged(); scheduleHistory(); });
+doc.addEventListener('input', () => { sanitizeBlockStructure(); markChanged(); scheduleHistory(); });
+/* A native drag/drop can insert raw HTML (a whole heading) into a line of
+   text. Let the native move happen, then repair the same invariant. */
+doc.addEventListener('drop', () => { setTimeout(sanitizeBlockStructure, 0); });
 doc.addEventListener('mousedown', () => { if (!doc.innerHTML.trim()) setTimeout(() => Native.focus(), 0); });
 /* ---------- link target (pure) ---------- */
 /* Only a single URL token can turn a selection into a link. Bare domains get

@@ -43,7 +43,7 @@ serves from `/`, `/docs`, or a `gh-pages` branch). Two options:
 
 All outbound links assume the repo is public at
 `https://github.com/ample/marko` and that the DMG is attached to the latest
-GitHub Release (currently `v1.10.2` / `Marko-1.10.2.dmg`). Update the version
+GitHub Release (currently `v1.10.3` / `Marko-1.10.3.dmg`). Update the version
 strings in `index.html` when cutting a new release.
 
 **Canonical URL.** `og:url`, `og:image`, the canonical link and the Twitter tags

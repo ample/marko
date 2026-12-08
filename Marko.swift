@@ -856,6 +856,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           const fli = doc.querySelector('li');
           out.push('freshLi=' + (fli && fli.firstChild ? fli.firstChild.nodeValue.charCodeAt(0) : 0) +
                    '/minH=' + (fli ? getComputedStyle(fli).minHeight : 'na'));
+          // WebKit's execCommand('formatBlock') on a PARTIAL selection can
+          // nest a block element inside a <p>: no Markdown representation.
+          const fsrc = 'Dkljhefdlkfjlkfjc something';
+          doc.innerHTML = '<p>' + fsrc + '</p>';
+          const ft = doc.querySelector('p').firstChild, fk = fsrc.indexOf('something');
+          const fr = document.createRange(); fr.setStart(ft, fk); fr.setEnd(ft, fk + 9);
+          const fs = window.getSelection(); fs.removeAllRanges(); fs.addRange(fr);
+          try { document.execCommand('formatBlock', false, '<h2>'); } catch(e) {}
+          out.push('formatBlock=' + JSON.stringify(doc.innerHTML));
+          // Matrix: which native editing operation can nest a block element
+          // inside an inline container? Such DOM has no Markdown representation.
+          const badOps = [];
+          const hasNested = () => [...doc.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,ul,ol,pre,table,hr,blockquote')]
+            .some(el => { let a = el.parentElement;
+              while (a && a !== doc) {
+                if (/^(P|DIV|H[1-6])$/.test(a.tagName)) return true;
+                a = a.parentElement;
+              }
+              return false; });
+          const hasForeign = () => hasNested() ||
+            [...doc.querySelectorAll('font, span, [style]')].some(el => {
+              if (/^(TH|TD)$/.test(el.tagName)) return false;
+              if (el.classList && el.classList.contains('hardbreak')) return false;
+              return true;
+            });
+          const trial = (label, setup, run) => {
+            doc.innerHTML = setup;
+            try { run(); } catch(e) {}
+            // The app repairs this on every input event; verify every native
+            // operation ends with a Markdown-representable structure.
+            sanitizeBlockStructure();
+            if (hasForeign()) badOps.push(label + ':' + doc.innerHTML);
+          };
+          const pick = (word) => {
+            const tn = doc.querySelector('p') ? doc.querySelector('p').firstChild : null;
+            if (!tn) return;
+            const k = tn.nodeValue.indexOf(word);
+            const rr = document.createRange(); rr.setStart(tn, k); rr.setEnd(tn, k + word.length);
+            const ss = window.getSelection(); ss.removeAllRanges(); ss.addRange(rr);
+          };
+          trial('insertHTML-h2', '<p>Dkljhefdlkfjlkfjc something</p>', () => {
+            pick('something'); document.execCommand('insertHTML', false, '<h2>something</h2>');
+          });
+          trial('insertHTML-blocks', '<p>alpha beta</p>', () => {
+            pick('alpha beta'); document.execCommand('insertHTML', false, '<h2>H</h2><p>P</p>');
+          });
+          trial('insertHTML-nested', '<p>alpha</p>', () => {
+            pick('alpha'); document.execCommand('insertHTML', false, '<p>text <h2>H</h2></p>');
+          });
+          trial('formatBlock-partial', '<p>alpha beta</p>', () => {
+            pick('beta'); document.execCommand('formatBlock', false, '<h2>');
+          });
+          trial('deterministic-formatBlock', '<p>alpha beta</p>', () => {
+            pick('beta'); formatBlock('h2');
+          });
+          trial('fake-heading-span', '<p>alpha beta</p>', () => {
+            const pn = doc.querySelector('p'); pn.firstChild.nodeValue = 'alpha ';
+            const sp = document.createElement('span');
+            sp.style.cssText = 'font-size:21px;font-weight:700';
+            sp.appendChild(document.createTextNode('beta'));
+            pn.appendChild(sp);
+          });
+          trial('insertUL-in-heading', '<p>a</p><h2>b</h2>', () => {
+            const hn = doc.querySelector('h2').firstChild;
+            const rr = document.createRange(); rr.setStart(hn, 1); rr.collapse(true);
+            const ss = window.getSelection(); ss.removeAllRanges(); ss.addRange(rr);
+            document.execCommand('insertUnorderedList', false, null);
+          });
+          trial('insertText-newline-in-heading', '<h2>ab</h2>', () => {
+            const hn = doc.querySelector('h2').firstChild;
+            const rr = document.createRange(); rr.setStart(hn, 1); rr.collapse(true);
+            const ss = window.getSelection(); ss.removeAllRanges(); ss.addRange(rr);
+            document.execCommand('insertText', false, '\\n');
+          });
+          out.push('badOps=' + (badOps.length ? badOps.join('~') : 'none'));
           clearTimeout(saveTimer);
           window.webkit.messageHandlers.native.postMessage({type:'log',
             text:'SELFTEST EDIT ' + out.join(' | ')});

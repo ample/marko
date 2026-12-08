@@ -77,6 +77,8 @@ for label, cond in [
     ('fresh list item uses a non-breaking placeholder in WKWebView',
         'freshLi=160/' in edit_line and 'minH=na' not in edit_line),
     ('WKWebView marker snapshot captured', 'SNAPSHOT ok' in text),
+    ('every native editing operation ends Markdown-representable',
+        'badOps=none' in edit_line),
 ]:
     checks.append((label, bool(cond)))
 
