@@ -1,6 +1,10 @@
 import Cocoa
 import WebKit
 
+/* One decision type shared by the close prompt and the quit prompt. Keeping it
+   pure makes the unsaved-changes guard verifiable without a modal alert. */
+enum CloseChoice { case save, discard, cancel }
+
 private func jsLiteral(_ s: String) -> String {
     let d = (try? JSONEncoder().encode(s)) ?? Data()
     return String(data: d, encoding: .utf8) ?? "\"\""
@@ -125,6 +129,7 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
     var webReady = false
     var wantsSelfTest = false
     var stagger = 0
+    var injectedCloseChoice: CloseChoice?   // --selftest only; nil = real alert
 
     init(owner: AppDelegate, initialFile: URL?, selfTest: Bool = false, stagger: Int = 0) {
         super.init()
@@ -299,6 +304,9 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.2) { [weak self] in
             self?.owner?.runLinkSelfTest()
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7.4) { [weak self] in
+            self?.owner?.runEditingSelfTest()
+        }
     }
 
     func eval(_ js: String) {
@@ -379,12 +387,14 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
         } catch { alert("Save failed: \(error.localizedDescription)") }
     }
 
-    func saveAs(markdown: String) {
+    func saveAs(markdown: String, completion: ((Bool) -> Void)? = nil) {
         let p = NSSavePanel()
         p.allowedFileTypes = ["md"]
         p.nameFieldStringValue = currentURL?.lastPathComponent ?? "Untitled.md"
         p.beginSheetModal(for: window) { [weak self] r in
-            if r == .OK, let u = p.url { self?.write(markdown, to: u) }
+            guard r == .OK, let u = p.url else { completion?(false); return }
+            self?.write(markdown, to: u)
+            completion?(self?.window.isDocumentEdited == false)
         }
     }
 
@@ -425,20 +435,63 @@ final class MarkoWindow: NSObject, WKNavigationDelegate, NSWindowDelegate {
 
     // MARK: - close / dirty
 
+    static func closeChoice(for r: NSApplication.ModalResponse) -> CloseChoice {
+        switch r {
+        case .alertFirstButtonReturn:  return .save
+        case .alertSecondButtonReturn: return .discard
+        default:                       return .cancel
+        }
+    }
+
     func windowShouldClose(_ s: NSWindow) -> Bool {
-        if s.isDocumentEdited {
+        guard s.isDocumentEdited else { return true }
+        let choice: CloseChoice
+        if let injected = injectedCloseChoice {
+            choice = injected
+        } else {
             let a = NSAlert()
             a.messageText = "Save changes before closing?"
+            a.informativeText = "Your changes have not been saved yet."
             a.addButton(withTitle: "Save")
             a.addButton(withTitle: "Discard")
             a.addButton(withTitle: "Cancel")
-            switch a.runModal() {
-            case .alertFirstButtonReturn: eval("window.__nativeSave()")
-            case .alertSecondButtonReturn: s.isDocumentEdited = false
-            default: return false
+            choice = MarkoWindow.closeChoice(for: a.runModal())
+        }
+        switch choice {
+        case .save:
+            /* evaluateJavaScript is asynchronous: returning true here would let
+               macOS tear the window down BEFORE the bytes reach the disk. Defer
+               the close and re-run performClose only once the save has landed. */
+            saveMarkdownThenClose(s)
+            return false
+        case .discard:
+            s.isDocumentEdited = false
+            return true
+        case .cancel:
+            return false
+        }
+    }
+
+    func markdownForSave(_ completion: @escaping (String) -> Void) {
+        web.evaluateJavaScript("window.Native.getMarkdown()") { value, err in
+            if let e = err { debugLog("JSERROR: \(e.localizedDescription)") }
+            completion(value as? String ?? "")
+        }
+    }
+
+    func saveMarkdownThenClose(_ s: NSWindow) {
+        markdownForSave { [weak self] md in
+            guard let self = self else { return }
+            debugLog("CLOSE SAVE bytes=\(md.utf8.count)")
+            if self.currentURL != nil {
+                self.writeActive(markdown: md)
+                if !s.isDocumentEdited { s.performClose(nil) }
+            } else {
+                self.saveAs(markdown: md) { ok in
+                    if ok && !s.isDocumentEdited { s.performClose(nil) }
+                }
             }
         }
-        return true
     }
 
     func windowWillClose(_ n: Notification) { onClose?() }
@@ -451,6 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var pendingOpenPaths: [String] = []
     var selftest = false
     var forceDark = false
+    var injectedQuitChoice: CloseChoice?    // --selftest only; nil = real alert
     private var recentSubmenu: NSMenu!
     private var settingsWindow: NSWindow?
     private var settingsSegment: NSSegmentedControl?
@@ -558,6 +612,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - feature self-test (scratch data only)
 
     func runFeatureSelfTest() {
+        /* Unsaved-changes guard: exercise the decision logic WITHOUT showing a
+           modal alert. This covers Cmd+Q, which never calls windowShouldClose. */
+        let w = active
+        w?.window.isDocumentEdited = true
+        let dirtyCount = dirtyWindows().count
+        injectedQuitChoice = .cancel
+        let quitCancel = applicationShouldTerminate(NSApp) == .terminateCancel
+        injectedQuitChoice = nil
+        w?.injectedCloseChoice = .cancel
+        let closeCancel = w?.windowShouldClose(w!.window) == false
+        w?.injectedCloseChoice = .discard
+        let closeDiscard = w?.windowShouldClose(w!.window) == true
+        w?.injectedCloseChoice = nil
+        debugLog("SELFTEST QUITGUARD dirty=\(dirtyCount)" +
+                 " quitCancel=\(quitCancel)" +
+                 " closeCancelKeepsOpen=\(closeCancel)" +
+                 " closeDiscardCloses=\(closeDiscard)" +
+                 " saveChoice=\(MarkoWindow.closeChoice(for: .alertFirstButtonReturn) == .save)" +
+                 " discardChoice=\(MarkoWindow.closeChoice(for: .alertSecondButtonReturn) == .discard)")
         let dir = selfTestDir()
         for name in ["recent-a.md", "recent-b.md"] {
             try? "# \(name)".write(toFile: dir + "/" + name, atomically: true, encoding: .utf8)
@@ -686,6 +759,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - editing-experience selftest (real WKWebView DOM)
+    /* Direct DOM construction works even in a locked GUI session, unlike
+       synthetic input events. This exercises the same functions the keystroke
+       handlers call, inside the actual WKWebView that ships in the app. */
+    func runEditingSelfTest() {
+        active?.eval("""
+        (function(){
+          const out = [];
+          const caret = (n, off) => {
+            const r = document.createRange(); r.setStart(n, off); r.collapse(true);
+            const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+          };
+          // ## input rule
+          doc.innerHTML = '';
+          const p = document.createElement('p'); p.appendChild(document.createTextNode('##'));
+          doc.appendChild(p); caret(p.firstChild, 2);
+          const heading = tryInputRule();
+          out.push('heading=' + heading + '/' + /<h2>/.test(doc.innerHTML));
+          // Enter is deterministic
+          doc.innerHTML = '<p>abc</p>'; caret(doc.firstChild.firstChild, 3);
+          splitBlock();
+          out.push('enter=' + JSON.stringify(doc.innerHTML) + '/' + JSON.stringify(docToMarkdown()));
+          // Shift+Enter is one visible hard break
+          doc.innerHTML = '<p>abcdef</p>'; caret(doc.firstChild.firstChild, 3);
+          insertHardBreak();
+          out.push('hard=' + /<br class="hard">/.test(doc.innerHTML) + '/' + JSON.stringify(docToMarkdown()));
+          // Repeated list-item paste never accumulates whitespace
+          doc.innerHTML = mdToHtml('- one\\n- two\\n');
+          const li = doc.querySelector('li:last-child');
+          caret(li.firstChild, li.firstChild.nodeValue.length);
+          applyPaste('one\\ntwo'); applyPaste('one\\ntwo');
+          const pasted = docToMarkdown();
+          out.push('pasteNoBlank=' + !pasted.includes('\\n\\n') + '/' + JSON.stringify(pasted));
+          // A deliberate 1. restart stays two lists after a render round trip
+          out.push('restart=' + (mdToHtml('1. a\\n2. b\\n\\n1. x\\n').match(/<ol/g) || []).length);
+          clearTimeout(saveTimer);
+          window.webkit.messageHandlers.native.postMessage({type:'log',
+            text:'SELFTEST EDIT ' + out.join(' | ')});
+        })(); true
+        """)
+    }
+
     // MARK: - recent documents
 
     func recentPaths() -> [String] {
@@ -797,8 +912,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - paste (Cmd+V / Edit > Paste)
 
     @objc func pasteEdit() {
-        let t = NSPasteboard.general.string(forType: .string) ?? ""
-        active?.eval("Native.pasteText(\(jsLiteral(t))); true")
+        let pb = NSPasteboard.general
+        let t = pb.string(forType: .string) ?? ""
+        let h = pb.string(forType: NSPasteboard.PasteboardType(rawValue: "public.html")) ?? ""
+        /* The HTML flavor preserves list structure on a copy/paste WITHIN Marko.
+           JS converts it to Markdown; foreign markup is never injected into the
+           live editor DOM. */
+        active?.eval("window.Native.pasteHTML(\(jsLiteral(h))); Native.pasteText(\(jsLiteral(t))); true")
     }
 
     // MARK: - copy raw Markdown / file path (Edit > …, mirrors the toolbar)
@@ -808,6 +928,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func editLink()         { active?.eval("openLinkEditor({focusUrl:true}); true") }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+
+    func dirtyWindows() -> [MarkoWindow] { docs.filter { $0.window.isDocumentEdited } }
+
+    /* Cmd+Q / Quit Marko does NOT consult windowShouldClose, so without this
+       guard an edited document is silently discarded when the app quits. */
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let dirty = dirtyWindows()
+        if dirty.isEmpty { return .terminateNow }
+        let choice: CloseChoice
+        if let injected = injectedQuitChoice {
+            choice = injected
+        } else {
+            let a = NSAlert()
+            a.messageText = dirty.count == 1
+                ? "Save changes before quitting?"
+                : "Save changes in \(dirty.count) documents before quitting?"
+            a.informativeText = "Documents with unsaved changes will be lost if you don't save them."
+            a.addButton(withTitle: "Save All")
+            a.addButton(withTitle: "Discard Changes")
+            a.addButton(withTitle: "Cancel")
+            choice = MarkoWindow.closeChoice(for: a.runModal())
+        }
+        switch choice {
+        case .cancel:  return .terminateCancel
+        case .discard: return .terminateNow
+        case .save:
+            saveAllAndTerminate(dirty)
+            return .terminateLater
+        }
+    }
+
+    private func saveAllAndTerminate(_ windows: [MarkoWindow]) {
+        let group = DispatchGroup()
+        var allOK = true
+        for w in windows {
+            group.enter()
+            w.markdownForSave { md in
+                if w.currentURL != nil {
+                    w.writeActive(markdown: md)
+                    allOK = allOK && !w.window.isDocumentEdited
+                    group.leave()
+                } else {
+                    w.saveAs(markdown: md) { ok in
+                        allOK = allOK && ok
+                        group.leave()
+                    }
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            NSApp.reply(toApplicationShouldTerminate: allOK)
+        }
+    }
 
     // Finder "Open With" / double-click a .md file.
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {

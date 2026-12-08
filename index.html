@@ -56,6 +56,12 @@
      from re-introducing a left margin and outdenting past the bullet. */
   #doc li > p, #doc li > div { margin:0; min-height:0; }
   #doc li::marker { color:var(--accent); font-weight:700; }
+  /* Shift+Enter is a HARD line break: always visible, always distinct from the
+     paragraph break Enter creates. The marker has no text content, so it never
+     leaks into copied text or into the saved Markdown. */
+  #doc .hardbreak { display:inline; }
+  #doc .hardbreak::after { content:'↵'; color:var(--accent); opacity:.42;
+    font-size:.82em; margin-left:.18em; vertical-align:.06em; }
   /* Task lists show the checkbox INSTEAD of the bullet, in the bullet's slot.
      padding-left plus an out-of-flow checkbox gives a Bear-style hanging indent:
      wrapped lines align with the first line of text, not with the checkbox. */
@@ -371,8 +377,56 @@ function isBlockStart(L) {
   return /^\s*$/.test(L) || /^\s{0,3}#{1,6}\s/.test(L) || /^\s*```/.test(L) ||
     /^\s*>/.test(L) || /^\s*([-*+]|\d+\.)\s+/.test(L) || /^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L);
 }
+/* A line ending in two spaces (or a backslash) is an explicit HARD break;
+   any other newline inside a paragraph is a soft break. Both render as <br>,
+   but only a hard break carries a visible UI marker and a class, so the
+   serializer can write the two trailing spaces back out on save. */
+const HARD_BREAK = '<span class="hardbreak" contenteditable="false" data-marko-ui="1"></span><br class="hard">';
+function paragraphHtml(lines) {
+  return lines.map((L, i) => {
+    const prev = i > 0 ? lines[i - 1] : '';
+    const hard = i > 0 && (/[ ]{2,}$/.test(prev) || /\\$/.test(prev));
+    const body = inline(L.replace(/[ ]{2,}$/, '').replace(/\\$/, ''));
+    return (i ? (hard ? HARD_BREAK : '<br>') : '') + body;
+  }).join('');
+}
+/* A blank line followed by a number that is NOT the natural next item means
+   the author deliberately started a SECOND ordered list. Without this,
+   "1. a\n2. b\n\n1. x" reloads as one 3-item list and silently renumbers x. */
+function isListRestart(nextLine, ordered, startNum, itemCount) {
+  if (!ordered || !nextLine) return false;
+  const m = /^\s*(\d+)[.)]\s+/.exec(nextLine);
+  if (!m) return false;
+  return (parseInt(m[1], 10) || 1) !== startNum + itemCount;
+}
+/* One pure matcher for every "type a marker, press space" input rule. */
+function matchInputRule(text) {
+  const t = String(text);
+  let m = /^[ \t]*(#{1,6})$/.exec(t);
+  if (m) return {kind:'heading', level:m[1].length};
+  m = /^[ \t]*>$/.exec(t);
+  if (m) return {kind:'quote'};
+  m = /^[ \t]*([*+-])$/.exec(t);
+  if (m) return {kind:'ul'};
+  m = /^[ \t]*(\d+)[.)]$/.exec(t);
+  if (m) return {kind:'ol', start:parseInt(m[1], 10) || 1};
+  return null;
+}
+/* Pasted text is normalized ONCE, before anything is inserted. Collapsing
+   runs of blank lines here stops repeated pastes from accumulating whitespace
+   and carriage returns between list items. */
+function normalizePasteText(text) {
+  return String(text == null ? '' : text)
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^\n+|\n+$/g, '');
+}
+function hasBlockMarkdown(text) {
+  return /^\s{0,3}(#{1,6}\s|>|```|\||[-*+]\s|\d+[.)]\s|([-*_])\s*\1\s*\1)/m.test(text)
+      || /\n\s*\n/.test(text);
+}
 function mdToHtml(src) {
-  const lines = src.split('\n'), out = []; let i = 0;
+  const lines = src.split('\n'), out = []; let i = 0; let pendingRestart = false;
   while (i < lines.length) {
     const L = lines[i];
     if (/^\s*$/.test(L)) { i++; continue; }
@@ -406,6 +460,7 @@ function mdToHtml(src) {
     if (/^\s*([-*+]|\d+\.)\s+/.test(L)) {
       const ordered = /^\s*\d+\.\s+/.test(L), items = [], marker = /^\s*([-*+]|\d+\.)\s+/;
       const startNum = ordered ? (parseInt((L.match(/^\s*(\d+)\./) || [])[1], 10) || 1) : 1;
+      const forceStart = pendingRestart; pendingRestart = false;
       /* A list is ONE block. Blank lines between items (loose list) and indented
          or lazy continuation lines must stay inside it: otherwise a wrapped item
          becomes a flush-left <p> beside a one-item <ul>, which is what makes the
@@ -423,6 +478,9 @@ function mdToHtml(src) {
           const nxt = lines[j], nextIsMarker = marker.test(nxt);
           const sameKind = nextIsMarker && (/^\s*\d+\.\s+/.test(nxt) === ordered);
           const cont = !nextIsMarker && /^\s+\S/.test(nxt) && !isBlockStart(nxt);
+          if (sameKind && isListRestart(nxt, ordered, startNum, items.length)) {
+            pendingRestart = true; break;
+          }
           if (!sameKind && !cont) break;
           i = j; continue;
         }
@@ -439,12 +497,12 @@ function mdToHtml(src) {
         return '<li'+(task ? ' class=\"task\"' : '')+'>'+t+'</li>';
       }).join('');
       const ltag = ordered ? 'ol' : 'ul';
-      const lattr = (ordered && startNum !== 1) ? ' start="'+startNum+'"' : '';
+      const lattr = (ordered && (startNum !== 1 || forceStart)) ? ' start="'+startNum+'"' : '';
       out.push('<'+ltag+lattr+'>'+body+'</'+ltag+'>'); continue;
     }
     const buf = [L]; i++;
     while (i < lines.length && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
-    out.push('<p>'+inline(buf.join('\n')).replace(/\n/g,'<br>')+'</p>');
+    out.push('<p>'+paragraphHtml(buf)+'</p>');
   }
   return out.join('\n');
 }
@@ -455,8 +513,13 @@ function inlineMd(n) {
   n.childNodes.forEach(c => {
     if (c.nodeType === 3) { s += c.nodeValue.replace(/\u00a0/g,' '); return; }
     if (c.nodeType !== 1) return;
+    if (c.hasAttribute && c.hasAttribute('data-marko-ui')) return;   // UI-only marker
     const tag = c.tagName, inner = inlineMd(c);
-    if (tag === 'BR') s += '\n';
+    if (tag === 'BR') {
+      s = s.replace(/[ \t\u00a0]+$/, '');
+      s += (c.classList && c.classList.contains('hard')) ? '  \n' : '\n';
+      return;
+    }
     else if (tag === 'STRONG' || tag === 'B') s += '**' + inner + '**';
     else if (tag === 'EM' || tag === 'I') s += '*' + inner + '*';
     else if (tag === 'DEL' || tag === 'S' || tag === 'STRIKE') s += '~~' + inner + '~~';
@@ -510,9 +573,9 @@ function tableMd(el) {
 }
 function blockMd(el) {
   const t = el.tagName;
-  if (/^H[1-6]$/.test(t)) return '#'.repeat(+t[1]) + ' ' + inlineMd(el);
+  if (/^H[1-6]$/.test(t)) return '#'.repeat(+t[1]) + ' ' + inlineMd(el).trim();
   if (t === 'UL' || t === 'OL') return listMd(el, 0);
-  if (t === 'BLOCKQUOTE') return '> ' + inlineMd(el);
+  if (t === 'BLOCKQUOTE') return '> ' + inlineMd(el).trim();
   if (t === 'PRE') return '```' + (el.getAttribute('data-lang')||'') + '\n' + el.textContent.replace(/\n$/,'') + '\n```';
   if (t === 'HR') return '---';
   if (t === 'TABLE') return tableMd(el);
@@ -542,18 +605,24 @@ function normalizeInline(root) {
     if (!e.textContent.trim()) e.remove();
   });
 }
-function docToMarkdown() {
-  const clone = doc.cloneNode(true);
+/* Serialize ANY container, not just #doc: pasted clipboard HTML is converted
+   to Markdown through this same function, then re-rendered by mdToHtml(), so
+   no foreign markup ever enters the live editor. */
+function serializeContainer(root) {
+  const clone = root.cloneNode(true);
   normalizeInline(clone);
   const parts = [];
   clone.childNodes.forEach(n => {
     if (n.nodeType === 3) { if (n.nodeValue.trim()) parts.push(n.nodeValue.trim()); return; }
     if (n.nodeType !== 1) return;
-    const m = blockMd(n);
+    /* A trailing <br> is a contenteditable placeholder, not a line break the
+       author asked for. Dropping it keeps Enter/Shift+Enter byte-stable. */
+    const m = blockMd(n).replace(/(?:[ \t]*\n)+$/, '').trimEnd();
     if (m.trim()) parts.push(m);
   });
   return parts.join('\n\n').replace(/\n{3,}/g,'\n\n').trimEnd() + (parts.length?'\n':'');
 }
+function docToMarkdown() { return serializeContainer(doc); }
 /* Untouched files save back byte-for-byte; only an edited document is serialized. */
 function getMarkdown() { return (!dirty && original !== null) ? original : docToMarkdown(); }
 window.__getMarkdown = getMarkdown;
@@ -1055,15 +1124,27 @@ function copyPath() {
 window.__copyMarkdown = copyMarkdown;
 window.__copyPath = copyPath;
 
-/* ---------- list input rules: "* " / "1. " become real lists ---------- */
+/* ---------- list input rules: "* " / "1. " / "## " / "> " become blocks ---------- */
 function closestTag(node, tag) {
   let n = node && (node.nodeType === 3 ? node.parentNode : node);
   while (n && n !== doc) { if (n.tagName === tag) return n; n = n.parentElement; }
   return null;
 }
 function caretIn(el) {
+  doc.focus();
   if (!el.firstChild || el.firstChild.nodeType !== 3) el.insertBefore(document.createTextNode(''), el.firstChild);
   const r = document.createRange(); r.setStart(el.firstChild, 0); r.collapse(true);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+/* A heading whose only content is whitespace makes WebKit/Chrome insert the
+   first typed characters as a SIBLING BEFORE it. A non-breaking placeholder
+   (which inlineMd() normalizes to a plain space, and blockMd() trims) keeps
+   the caret inside the heading. */
+function caretInNonEmpty(el) {
+  doc.focus();
+  const t = document.createTextNode('\u00a0');
+  el.appendChild(t);
+  const r = document.createRange(); r.setStart(t, 1); r.collapse(true);
   const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
 }
 function mergeAdjacentLists() {
@@ -1080,37 +1161,189 @@ function mergeAdjacentLists() {
     });
   }
 }
-/* Convert only when the caret sits at the end of a fresh, otherwise-empty line. */
-function tryAutoList() {
+/* ---------- deterministic Enter / Shift+Enter ----------
+   contenteditable's default Enter alternates between <div>, <p> and <br>
+   depending on where the caret sits. Owning both keystrokes makes the result
+   identical every time: Enter = new block, Shift+Enter = one hard line break. */
+const BLOCK_TAGS = /^(P|DIV|H[1-6]|UL|OL|PRE|HR|TABLE|BLOCKQUOTE)$/;
+function topBlock(node) {
+  let n = node && node.nodeType === 3 ? node.parentNode : node;
+  while (n && n.parentNode && n.parentNode !== doc) n = n.parentNode;
+  return (n && n.parentNode === doc) ? n : null;
+}
+/* Bare inline/text nodes at the root are wrapped in a real <p>. Moving the
+   SAME node objects keeps live selection ranges valid. */
+function wrapRootInlines() {
+  const sel = window.getSelection();
+  const anchor = sel ? sel.anchorNode : null;
+  const nodes = [...doc.childNodes];
+  let group = [];
+  const flush = () => {
+    if (!group.length) return;
+    const p = document.createElement('p');
+    doc.insertBefore(p, group[0]);
+    group.forEach(n => p.appendChild(n));
+    group = [];
+  };
+  nodes.forEach(n => {
+    if (n.nodeType === 3 && !n.nodeValue.trim() && n !== anchor) { n.remove(); return; }
+    if (n.nodeType === 1 && BLOCK_TAGS.test(n.tagName)) { flush(); return; }
+    group.push(n);
+  });
+  flush();
+}
+function stripTrailingBreak(el) {
+  let last;
+  while ((last = el.lastChild) && last.nodeType === 1 && last.tagName === 'BR') {
+    const prev = last.previousSibling;
+    if (prev && prev.nodeType === 1 && prev.hasAttribute && prev.hasAttribute('data-marko-ui')) prev.remove();
+    last.remove();
+  }
+}
+function flattenBlocks(el) {
+  [...el.children].forEach(c => {
+    if (/^(DIV|P)$/.test(c.tagName)) {
+      while (c.firstChild) el.insertBefore(c.firstChild, c);
+      c.remove();
+    }
+  });
+}
+function hardBreakMarker() {
+  const m = document.createElement('span');
+  m.className = 'hardbreak';
+  m.setAttribute('contenteditable', 'false');
+  m.setAttribute('data-marko-ui', '1');
+  return m;
+}
+/* Shift+Enter: ONE visible hard break, serialized as two trailing spaces. */
+function insertHardBreak() {
+  const s = window.getSelection(); if (!s || !s.rangeCount) return;
+  const r = s.getRangeAt(0).cloneRange();
+  if (!r.collapsed) r.deleteContents();
+  const br = document.createElement('br'); br.className = 'hard';
+  const tail = document.createTextNode('');
+  const frag = document.createDocumentFragment();
+  frag.appendChild(hardBreakMarker()); frag.appendChild(br); frag.appendChild(tail);
+  r.insertNode(frag);
+  wrapRootInlines();
+  const rr = document.createRange(); rr.setStart(tail, 0); rr.collapse(true);
+  s.removeAllRanges(); s.addRange(rr);
+}
+function deleteHardBreakBeforeCaret() {
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed) return false;
   const a = s.anchorNode;
-  if (!a || a.nodeType !== 3 || !doc.contains(a) || s.anchorOffset !== a.nodeValue.length) return false;
-  const text = a.nodeValue, parent = a.parentNode;
-  if (closestTag(a, 'LI') || closestTag(a, 'TABLE') || closestTag(a, 'PRE')) return false;
+  if (!a || a.nodeType !== 3 || s.anchorOffset !== 0) return false;
+  let br = a.previousSibling;
+  while (br && br.nodeType === 3 && !br.nodeValue.length) br = br.previousSibling;
+  if (!br || br.nodeType !== 1 || br.tagName !== 'BR') return false;
+  const mark = br.previousSibling;
+  const ui = mark && mark.nodeType === 1 && mark.hasAttribute && mark.hasAttribute('data-marko-ui');
+  const before = ui ? mark.previousSibling : br.previousSibling;
+  if (ui) mark.remove();
+  br.remove();
+  const rr = document.createRange();
+  if (before && before.nodeType === 3) rr.setStart(before, before.nodeValue.length);
+  else rr.setStart(a, 0);
+  rr.collapse(true); s.removeAllRanges(); s.addRange(rr);
+  return true;
+}
+/* Enter outside a list: split the current block into a NEW paragraph. */
+function splitBlock() {
+  const s = window.getSelection(); if (!s || !s.rangeCount) return;
+  const r = s.getRangeAt(0).cloneRange();
+  if (!r.collapsed) r.deleteContents();
+  const pre = closestTag(r.startContainer, 'PRE');
+  if (pre) {
+    const t = document.createTextNode('\n');
+    r.insertNode(t);
+    const rr = document.createRange(); rr.setStart(t, 1); rr.collapse(true);
+    s.removeAllRanges(); s.addRange(rr); return;
+  }
+  if (closestTag(r.startContainer, 'TABLE')) { insertHardBreak(); return; }
+  wrapRootInlines();
+  let block = topBlock(r.startContainer);
+  if (!block) {
+    const p = document.createElement('p'); p.appendChild(document.createTextNode(''));
+    doc.appendChild(p); caretIn(p); return;
+  }
+  if (/^(UL|OL)$/.test(block.tagName)) return;
+  const tail = r.cloneRange();
+  tail.selectNodeContents(block); tail.setStart(r.endContainer, r.endOffset);
+  const frag = tail.extractContents();
+  stripTrailingBreak(block);
+  const p = document.createElement('p');
+  p.appendChild(frag); flattenBlocks(p);
+  if (!p.firstChild) p.appendChild(document.createTextNode(''));
+  block.after(p);
+  caretIn(p);
+}
+/* Enter in a plain list item: a new <li>, with trailing text carried over.
+   Task items keep their own branch below (fresh checkbox). */
+function splitListItem(li) {
+  const s = window.getSelection(); const r = s.getRangeAt(0).cloneRange();
+  if (!r.collapsed) r.deleteContents();
+  const tail = r.cloneRange();
+  tail.selectNodeContents(li); tail.setStart(r.endContainer, r.endOffset);
+  const frag = tail.extractContents();
+  stripTrailingBreak(li);
+  const nli = document.createElement('li');
+  frag.querySelectorAll('input[type=checkbox]').forEach(n => n.remove());
+  nli.appendChild(frag); flattenBlocks(nli);
+  let tn = [...nli.childNodes].find(n => n.nodeType === 3);
+  if (!tn) { tn = document.createTextNode(''); nli.appendChild(tn); }
+  li.after(nli);
+  const rr = document.createRange(); rr.setStart(tn, 0); rr.collapse(true);
+  s.removeAllRanges(); s.addRange(rr);
+}
+/* Convert only when the caret sits at the end of a fresh, otherwise-empty line. */
+function markerContext() {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed) return null;
+  const a = s.anchorNode;
+  if (!a || a.nodeType !== 3 || !doc.contains(a) || s.anchorOffset !== a.nodeValue.length) return null;
+  if (closestTag(a, 'LI') || closestTag(a, 'TABLE') || closestTag(a, 'PRE') ||
+      closestTag(a, 'BLOCKQUOTE') || /^H[1-6]$/.test((a.parentNode.tagName || ''))) return null;
+  const parent = a.parentNode;
   const block = (parent === doc) ? null
     : (parent.parentElement === doc && /^(P|DIV)$/.test(parent.tagName) ? parent : null);
-  if (parent !== doc && !block) return false;
-  if (block && block.textContent !== text) return false;
-  let ordered = false, start = 1;
-  let m = /^[ \t]*[*+-]$/.exec(text);
-  if (!m) {
-    m = /^[ \t]*(\d+)[.)]$/.exec(text);
-    if (!m) return false;
-    ordered = true; start = parseInt(m[1], 10) || 1;
-  }
+  if (parent !== doc && !block) return null;
+  if (block && block.textContent !== a.nodeValue) return null;
+  return {a, block};
+}
+/* One SPACE rule for ##, >, - and 1. markers. */
+function tryInputRule() {
+  const ctx = markerContext(); if (!ctx) return false;
+  const rule = matchInputRule(ctx.a.nodeValue); if (!rule) return false;
   pushHistory();                                   // literal marker, for undo
-  const list = document.createElement(ordered ? 'ol' : 'ul');
-  if (ordered && start !== 1) list.setAttribute('start', String(start));
-  const li = document.createElement('li');
-  li.appendChild(document.createTextNode(''));
-  list.appendChild(li);
-  if (block) doc.replaceChild(list, block); else doc.replaceChild(list, a);
-  caretIn(li);
-  mergeAdjacentLists();
+  if (rule.kind === 'ol' || rule.kind === 'ul') {
+    const node = document.createElement(rule.kind === 'ol' ? 'ol' : 'ul');
+    /* An explicit start keeps this list separate from an adjacent <ol>: a
+       second "1." list below an existing one must not silently continue it. */
+    if (rule.kind === 'ol') node.setAttribute('start', String(rule.start));
+    const li = document.createElement('li');
+    /* A single space keeps the item non-empty, so WebKit always paints the
+       ::marker. listMd() trims it, so nothing reaches the saved file. */
+    li.appendChild(document.createTextNode(' '));
+    node.appendChild(li);
+    if (ctx.block) doc.replaceChild(node, ctx.block); else doc.replaceChild(node, ctx.a);
+    caretIn(li);
+    mergeAdjacentLists();
+  } else {
+    const node = document.createElement(rule.kind === 'heading' ? 'h' + rule.level : 'blockquote');
+    if (ctx.block) doc.replaceChild(node, ctx.block); else doc.replaceChild(node, ctx.a);
+    caretInNonEmpty(node);
+  }
   markChanged();
-  pushHistory();                                   // converted list
+  pushHistory();                                   // converted block
   return true;
+}
+/* Kept for the native --selftest and callers that only want list rules. */
+function tryAutoList() {
+  const ctx = markerContext(); if (!ctx) return false;
+  const rule = matchInputRule(ctx.a.nodeValue);
+  if (!rule || (rule.kind !== 'ol' && rule.kind !== 'ul')) return false;
+  return tryInputRule();
 }
 /* Typing "- [ ]" (also "* [ ]", "1. [ ]", "- [x]") becomes a real checkbox
    the instant the closing "]" is typed. The "- " / "1. " part is already
@@ -1171,11 +1404,27 @@ doc.addEventListener('keydown', e => {
   if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
   const s = window.getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed) return;
-  if (e.key === ' ') { if (tryAutoList()) e.preventDefault(); return; }
+  if (e.key === ' ') { if (tryInputRule()) e.preventDefault(); return; }
   if (e.key === ']' && tryAutoTask(']')) { e.preventDefault(); return; }
   if (tryAutoRule(e.key)) { e.preventDefault(); return; }
+  /* Enter and Shift+Enter are OWNED here. Enter always makes a new block,
+     Shift+Enter always makes ONE visible hard line break. contenteditable's
+     default is never allowed to pick between <div>, <p> and <br>. */
+  if (e.key === 'Enter' && e.shiftKey) {
+    e.preventDefault(); pushHistory(); insertHardBreak();
+    markChanged(); pushHistory(); return;
+  }
+  if (e.key === 'Backspace' && deleteHardBreakBeforeCaret()) {
+    e.preventDefault(); markChanged(); pushHistory(); return;
+  }
   const li = closestTag(s.anchorNode, 'LI');
-  if (!li) return;
+  if (!li) {
+    if (e.key === 'Enter') {
+      e.preventDefault(); pushHistory(); splitBlock();
+      markChanged(); pushHistory();
+    }
+    return;
+  }
   const list = li.parentElement;
   /* Enter inside a task item continues the checklist: a fresh unchecked box,
      with any text after the caret carried into the new item. */
@@ -1201,6 +1450,10 @@ doc.addEventListener('keydown', e => {
     if (list.children.length === 1) list.replaceWith(p);
     else { li.remove(); list.after(p); }
     caretIn(p); mergeAdjacentLists(); markChanged(); pushHistory(); return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault(); pushHistory(); splitListItem(li);
+    markChanged(); pushHistory(); return;
   }
   if (e.key === 'Backspace') {
     const pre = s.getRangeAt(0).cloneRange();
@@ -1244,9 +1497,137 @@ function linkTarget(raw) {
   return null;
 }
 /* ---------- smart paste ---------- */
-let nativePasteAt = 0;
-function applyPaste(raw) {
-  const text = String(raw == null ? '' : raw);
+let nativePasteAt = 0, nativePasteHTML = '';
+/* Foreign clipboard HTML is never inserted into #doc. Convert it to Markdown
+   with our OWN serializer, then re-render it with mdToHtml(). That keeps the
+   live DOM limited to elements we know how to save back losslessly. */
+function clipboardMarkdown(html) {
+  if (!html) return '';
+  let parsed;
+  try { parsed = new DOMParser().parseFromString(html, 'text/html'); } catch (e) { return ''; }
+  const body = parsed.body; if (!body) return '';
+  body.querySelectorAll('script,style,meta,link,iframe,object,embed,svg,math,form,button,select,textarea,noscript,head,title')
+      .forEach(n => n.remove());
+  [...body.querySelectorAll('*')].forEach(el => {
+    const tag = el.tagName;
+    [...el.attributes].forEach(a => {
+      const keep = (tag === 'A' && a.name === 'href') ||
+                   (tag === 'IMG' && (a.name === 'src' || a.name === 'alt')) ||
+                   (tag === 'INPUT' && (a.name === 'type' || a.name === 'checked'));
+      if (!keep) el.removeAttribute(a.name);
+    });
+    if (tag === 'A' && !urlAllowed(el.getAttribute('href') || '')) el.removeAttribute('href');
+    if (tag === 'SPAN' || tag === 'FONT') {
+      const p = el.parentNode;
+      while (el.firstChild) p.insertBefore(el.firstChild, el);
+      el.remove();
+    }
+  });
+  return serializeContainer(document.importNode(body, true));
+}
+function looksLikeRichClipboard(html) {
+  return /<(ul|ol|li|h[1-6]|blockquote|pre|table)\b/i.test(html) ||
+         (html.match(/<p\b/gi) || []).length >= 2;
+}
+function blocksFromMarkdown(md) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = mdToHtml(md);
+  [...tmp.childNodes].forEach(n => { if (n.nodeType === 3 && !n.nodeValue.trim()) n.remove(); });
+  return [...tmp.childNodes].filter(n => n.nodeType === 1);
+}
+/* Split the caret's block ONCE, then insert whole blocks. No execCommand, so
+   WebKit cannot turn newlines into stray <div>/<br> placeholders. */
+function prepareInsertion(r) {
+  const li = closestTag(r.startContainer, 'LI');
+  if (li) {
+    const list = li.parentElement;
+    const tr = r.cloneRange(); tr.selectNodeContents(li); tr.setStart(r.endContainer, r.endOffset);
+    const frag = tr.extractContents();
+    stripTrailingBreak(li);
+    let tailLi = null;
+    if (frag.textContent.trim() || frag.querySelector('*')) {
+      tailLi = document.createElement('li');
+      if (li.classList.contains('task')) {
+        tailLi.className = 'task';
+        const cb = document.createElement('input'); cb.type = 'checkbox';
+        tailLi.appendChild(cb);
+      }
+      tailLi.appendChild(frag); flattenBlocks(tailLi);
+      li.after(tailLi);
+    }
+    return {kind:'list', list, head:li, tailLi, anchor:list};
+  }
+  wrapRootInlines();
+  let block = topBlock(r.startContainer);
+  if (!block) {
+    const p = document.createElement('p'); p.appendChild(document.createTextNode(''));
+    doc.appendChild(p);
+    return {kind:'block', anchor:p};
+  }
+  const tr = r.cloneRange(); tr.selectNodeContents(block); tr.setStart(r.endContainer, r.endOffset);
+  const frag = tr.extractContents();
+  stripTrailingBreak(block);
+  let tailP = null;
+  if (frag.textContent.trim() || frag.querySelector('*')) {
+    tailP = document.createElement('p'); tailP.appendChild(frag); flattenBlocks(tailP);
+    block.after(tailP);
+  }
+  return {kind:'block', anchor:block, tailP};
+}
+function caretAtEnd(el) {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let n, last = null; while ((n = w.nextNode())) last = n;
+  const r = document.createRange();
+  if (last) r.setStart(last, last.nodeValue.length);
+  else r.selectNodeContents(el);
+  r.collapse(true);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function insertNodesAtCaret(nodes) {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount || !nodes.length) return false;
+  const r = s.getRangeAt(0).cloneRange();
+  if (!r.collapsed) r.deleteContents();
+  pushHistory();
+  const ctx = prepareInsertion(r);
+  const blocks = nodes.map(n => document.importNode(n, true));
+  const sameLists = blocks.length && blocks.every(n => /^(UL|OL)$/.test(n.tagName));
+  let ref = ctx.anchor;
+  if (ctx.kind === 'list' && sameLists && blocks.every(n => n.tagName === ctx.list.tagName)) {
+    ref = ctx.head;
+    blocks.forEach(n => [...n.children].filter(c => c.tagName === 'LI').forEach(item => {
+      ref.after(item); ref = item;
+    }));
+    if (ctx.tailLi) { ref.after(ctx.tailLi); ref = ctx.tailLi; }
+  } else {
+    blocks.forEach(n => { ref.after(n); ref = n; });
+    if (ctx.tailP) { ref.after(ctx.tailP); ref = ctx.tailP; }
+  }
+  caretAtEnd(ref);
+  markChanged(); pushHistory();
+  return true;
+}
+function insertPlainText(text) {
+  if (!text) return false;
+  const s = window.getSelection(); if (!s || !s.rangeCount) return false;
+  const r = s.getRangeAt(0).cloneRange();
+  if (!r.collapsed) r.deleteContents();
+  pushHistory();
+  const frag = document.createDocumentFragment();
+  text.split('\n').forEach((line, i) => {
+    if (i) frag.appendChild(document.createElement('br'));
+    if (line) frag.appendChild(document.createTextNode(line));
+  });
+  const tail = document.createTextNode(''); frag.appendChild(tail);
+  r.insertNode(frag);
+  wrapRootInlines();
+  const rr = document.createRange(); rr.setStart(tail, 0); rr.collapse(true);
+  s.removeAllRanges(); s.addRange(rr);
+  markChanged(); pushHistory();
+  return true;
+}
+function applyPaste(raw, html) {
+  const text = normalizePasteText(raw);
   // Native Cmd+V goes through AppKit -> Native.pasteText; keep it working in
   // the link-URL input and other real form fields instead of the document.
   const ae = document.activeElement;
@@ -1269,7 +1650,28 @@ function applyPaste(raw) {
     markChanged(); pushHistory();
     return 'link';
   }
-  fmt('insertText', text);
+  let md = null;
+  if (html && looksLikeRichClipboard(html)) {
+    const converted = clipboardMarkdown(html);
+    if (converted && converted.trim()) md = converted;
+  }
+  if (!md && hasBlockMarkdown(text)) md = text;
+  if (md) { insertNodesAtCaret(blocksFromMarkdown(md)); return 'blocks'; }
+  /* Multi-line plain text inside a list becomes list items, not <br>s. This
+     is the common "copy three rendered list items, paste them" case. */
+  const li = s && s.rangeCount ? closestTag(s.anchorNode, 'LI') : null;
+  if (li && text.indexOf('\n') >= 0) {
+    const list = li.parentElement;
+    const container = document.createElement(list.tagName === 'OL' ? 'ol' : 'ul');
+    text.split('\n').forEach(line => {
+      const item = document.createElement('li');
+      item.appendChild(document.createTextNode(line));
+      container.appendChild(item);
+    });
+    insertNodesAtCaret([container]);
+    return 'items';
+  }
+  insertPlainText(text);
   return 'text';
 }
 doc.addEventListener('paste', e => {
@@ -1278,7 +1680,7 @@ doc.addEventListener('paste', e => {
   // also dispatches a paste event for that keystroke, don't insert it twice.
   if (NATIVE && Date.now() - nativePasteAt < 400) return;
   const cd = e.clipboardData || window.clipboardData;
-  applyPaste(cd ? cd.getData('text/plain') : '');
+  applyPaste(cd ? cd.getData('text/plain') : '', cd ? cd.getData('text/html') : '');
 });
 
 async function save() {
@@ -1368,7 +1770,12 @@ window.Native = {
     status('Saved '+lastSaved); updateInfo();
   },
   getMarkdown: getMarkdown,
-  pasteText: text => { nativePasteAt = Date.now(); return applyPaste(text); },
+  pasteText: text => {
+    nativePasteAt = Date.now();
+    const html = nativePasteHTML; nativePasteHTML = '';
+    return applyPaste(text, html);
+  },
+  pasteHTML: html => { nativePasteHTML = String(html || ''); return true; },
   undo: undo, redo: redo,
   setZoom: z => setZoom(z, false),
   focus: () => {
@@ -1383,6 +1790,14 @@ window.Native = {
 };
 
 /* ---------- boot ---------- */
+/* Browser mode has no AppKit window delegate, so guard tab closes here too.
+   The native app owns this in applicationShouldTerminate / windowShouldClose. */
+function hasUnsavedChanges() { return dirty; }
+window.__hasUnsavedChanges = hasUnsavedChanges;
+window.addEventListener('beforeunload', e => {
+  if (!hasUnsavedChanges()) return;
+  e.preventDefault(); e.returnValue = '';
+});
 if (!NATIVE) {
   const initial = new URLSearchParams(location.search).get('path');
   if (initial) openPath(initial);

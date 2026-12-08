@@ -34,6 +34,7 @@ jobs:
           node scripts/verify-task-info.mjs
           node scripts/verify-menu-layout.mjs
           node scripts/verify-checkbox-ux.mjs
+          node scripts/verify-editing.mjs
 
       - name: Build (ad-hoc, no secrets)
         run: |
@@ -50,6 +51,9 @@ jobs:
           grep -q x86_64 <<< "$ARCHES"
           grep -q '<title>Marko</title>' Marko.app/Contents/Resources/index.html
           test -f Marko.app/Contents/Resources/Marko.icns
+
+      - name: Native editing + quit-guard selftest
+        run: python3 scripts/native-selftest.py
 
       - name: Package DMG
         run: ./package.sh

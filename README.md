@@ -34,6 +34,11 @@ Xcode project, no Electron, no Rust.
 - The overflow menu is gone in the app; block formatting lives in a native Format menu, so it works with a bare caret.
 - Task checkboxes match Bear: rounded hollow squares with a muted border, and a hanging indent so wrapped lines align with the text.
 - Type `- [ ]` (or `- [x]`) to create a checkbox as you type; Enter continues the checklist.
+- Enter **always** starts a new paragraph; Shift+Enter **always** inserts one visible hard line break (↵), which saves as two trailing spaces and round-trips.
+- Paste is structure-aware: copied list items stay list items, Markdown blocks become real blocks, and repeated pastes never accumulate blank lines or carriage returns.
+- Type `## ` (or `# ` … `###### `) for a heading and `> ` for a quote, the same way `- ` and `1. ` make lists.
+- `1.` always shows its number, and a second `1.` list below an existing one stays a separate list instead of silently renumbering.
+- Quitting (⌘Q) or closing a window with unsaved changes prompts Save / Discard / Cancel; browser tabs get the same guard.
 - File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
 - Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.
 
@@ -55,7 +60,11 @@ node scripts/verify-inline.mjs     # inline toolbar + link editor (structure + U
 node scripts/verify-task-info.mjs  # task lists, checkbox persistence, document info popover
 node scripts/verify-menu-layout.mjs # Format menu, overflow gating, table widths, icon grid
 node scripts/verify-checkbox-ux.mjs # Bear-style checkboxes, hanging indent, - [ ] input rule
+node scripts/verify-editing.mjs  # hard breaks, input rules, list restarts, paste normalization
+python3 scripts/native-selftest.py  # quit/close guard + editing rules in the built WKWebView
 ```
+`scripts/editing-qa.js` is a browser harness: load `index.html` in a real
+browser and evaluate the file to run 36 DOM-level editing assertions.
 
 Local builds are **ad-hoc signed** — they run on this Mac but Gatekeeper will
 block them on another computer. That is what CI is for.
