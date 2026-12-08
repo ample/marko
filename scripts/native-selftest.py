@@ -5,6 +5,8 @@ The browser harness (scripts/editing-qa.js) covers DOM behaviour in Chrome;
 this covers the code paths that only exist in the native AppKit shell: the
 Cmd+Q / window-close unsaved-changes guard, the HTML pasteboard flavor, and
 the same editing rules inside the WKWebView that actually ships in the app.
+Requires an interactive macOS GUI session (a WindowServer); it is a local
+verifier, not a CI gate.
 
 Usage: python3 scripts/native-selftest.py   (exit 0 = pass)
 """

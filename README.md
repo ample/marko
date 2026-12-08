@@ -61,7 +61,7 @@ node scripts/verify-task-info.mjs  # task lists, checkbox persistence, document 
 node scripts/verify-menu-layout.mjs # Format menu, overflow gating, table widths, icon grid
 node scripts/verify-checkbox-ux.mjs # Bear-style checkboxes, hanging indent, - [ ] input rule
 node scripts/verify-editing.mjs  # hard breaks, input rules, list restarts, paste normalization
-python3 scripts/native-selftest.py  # quit/close guard + editing rules in the built WKWebView
+python3 scripts/native-selftest.py  # quit/close guard + editing rules in the built WKWebView (local GUI session only)
 ```
 `scripts/editing-qa.js` is a browser harness: load `index.html` in a real
 browser and evaluate the file to run 36 DOM-level editing assertions.

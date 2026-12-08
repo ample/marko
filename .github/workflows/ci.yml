@@ -52,9 +52,9 @@ jobs:
           grep -q '<title>Marko</title>' Marko.app/Contents/Resources/index.html
           test -f Marko.app/Contents/Resources/Marko.icns
 
-      - name: Native editing + quit-guard selftest
-        run: python3 scripts/native-selftest.py
-
+      # Native --selftest launches a real GUI app and needs an interactive
+      # WindowServer; it is a local verifier (scripts/native-selftest.py), not
+      # a CI gate. The pure renderer/paste checks above run on every runner.
       - name: Package DMG
         run: ./package.sh
 
