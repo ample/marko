@@ -6,12 +6,14 @@
  * Markdown. Exit is the returned object, not a shell code — CI uses the pure
  * vm verifier verify-editing.mjs; this harness covers DOM-dependent behaviour.
  *
- * Covers the five editing complaints that motivated the 1.10.0 pass:
+ * Covers the editing complaints that motivated the 1.10.0 pass, plus the
+ * 1.10.1 caret regression for a list typed below an existing list:
  *   1. Enter vs Shift+Enter determinism + visible hard breaks
  *   2. copy/paste of list items never accumulates whitespace
  *   3. unsaved-changes guard (browser side; native side is --selftest)
  *   4. ## / > input rules
  *   5. "1." list markers and a second ordered list below an existing one
+ *   6. a new bullet list below an existing one keeps its caret (1.10.1)
  */
 (() => {
   const q = window.__qa = {};
@@ -144,6 +146,44 @@
   T('clean document: no unsaved flag', window.__hasUnsavedChanges() === false);
   markChanged(); clearTimeout(saveTimer);
   T('dirty document: unsaved flag set', window.__hasUnsavedChanges() === true);
+
+  /* ---- 6. New bullet list BELOW an existing list (1.10.1 regression) ----
+     Repro: type "- ", items, Enter on the empty item to leave the list, then
+     "* " below it. The new list used to be merged into the one above, which
+     moved the live <li> and dropped the caret at the document start. */
+  q.reset(''); q.type('- '); q.type('one'); q.enter(false);
+  q.type('two'); q.enter(false); q.enter(false);
+  T('exit on empty bullet lands in a left-margin paragraph',
+    d.querySelectorAll('p').length === 1 && d.querySelectorAll('ul').length === 1, html());
+  q.type('* ');
+  T('new list below stays a separate list', d.querySelectorAll('ul').length === 2, html());
+  const sel = getSelection(), second = d.querySelectorAll('ul')[1].querySelector('li');
+  T('caret stays inside the NEW list item',
+    sel.anchorNode && closestTag(sel.anchorNode, 'LI') === second, html());
+  T('caret is not at the document start',
+    !(sel.anchorNode && sel.anchorNode.nodeType === 1 && sel.anchorNode === d), html());
+  q.type('three');
+  T('typing lands in the new list', md().includes('* three'), JSON.stringify(md()));
+  const savedMd = md(), ulRt = mdToHtml(savedMd);
+  T('two bullet lists survive a render round-trip',
+    (ulRt.match(/<ul/g) || []).length === 2, ulRt);
+  q.reset(savedMd);
+  T('two bullet lists survive save/reload', d.querySelectorAll('ul').length === 2, html());
+  T('saved markdown is byte-stable across reload', md() === savedMd, JSON.stringify(md()));
+  q.reset(''); q.type('- '); q.type('only');
+  T('a lone typed list keeps plain - bullets', md() === '- only\n', JSON.stringify(md()));
+
+  /* The restarted list may be empty (the user has not typed into it yet).
+     A bare marker must still reload as a list, not a paragraph of text. */
+  q.reset(''); q.type('- '); q.type('one'); q.enter(false); q.enter(false);
+  q.type('* ');
+  const emptyMd = md();
+  T('empty restarted list stays two lists on render',
+    (mdToHtml(emptyMd).match(/<ul/g) || []).length === 2, JSON.stringify(emptyMd));
+  q.reset(emptyMd);
+  T('empty restarted list reloads as two lists',
+    d.querySelectorAll('ul').length === 2, html());
+  T('empty restarted list markdown is byte-stable', md() === emptyMd, JSON.stringify(md()));
 
   const failed = R.filter(r => !r.pass);
   return { total: R.length, passed: R.length - failed.length, failed: failed.length, results: R };

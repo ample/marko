@@ -69,6 +69,10 @@ for label, cond in [
     ('Shift+Enter is a hard break', 'hard=true' in edit_line),
     ('repeated paste adds no blank lines', 'pasteNoBlank=true' in edit_line),
     ('ordered-list restart survives render', 'restart=2' in edit_line),
+    ('new list below stays separate and keeps the caret',
+        'listBelow=2/caretInNew' in edit_line),
+    ('list-below break survives a render round trip',
+        'listBelowRT=2' in edit_line),
 ]:
     checks.append((label, bool(cond)))
 

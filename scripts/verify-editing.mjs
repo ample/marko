@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Pure regression checks for the 1.10.0 editing-experience pass.
+/* Pure regression checks for the 1.10.0/1.10.1 editing-experience passes.
  *
  * The renderer block in index.html is pure string -> string, so it runs in a
  * bare vm with no DOM. Everything else here is an assertion on the source
@@ -69,6 +69,23 @@ check('a natural continuation stays one list', () => {
 check('loose unordered lists are still one list', () => {
   assert.equal((mdToHtml('- a\n\n- b\n\n- c\n').match(/<ul>/g) || []).length, 1);
 });
+check('a deliberate bullet restart becomes a second <ul>', () => {
+  const h = mdToHtml('- a\n- b\n\n* c\n');
+  assert.equal((h.match(/<ul/g) || []).length, 2);
+  assert.match(h, /data-marko-restart="1"/);
+  assert.match(h, /<li>c<\/li>/);
+});
+check('same bullet char across a blank line stays one list', () => {
+  assert.equal((mdToHtml('* a\n\n* b\n').match(/<ul/g) || []).length, 1);
+});
+check('a bare marker is still an empty list item', () => {
+  assert.match(mdToHtml('-\n'), /<ul><li><\/li><\/ul>/);
+  assert.match(mdToHtml('1.\n'), /<ol><li><\/li><\/ol>/);
+});
+check('an empty restarted list still makes two lists', () => {
+  assert.equal((mdToHtml('- one\n\n*\n').match(/<ul/g) || []).length, 2);
+  assert.equal((mdToHtml('1. a\n2. b\n\n1.\n').match(/<ol/g) || []).length, 2);
+});
 check('start=N still round-trips', () => assert.match(mdToHtml('3. three\n4. four\n'), /<ol start="3">/));
 
 /* ---- one pure matcher for all marker input rules ---- */
@@ -131,6 +148,17 @@ included('function tryInputRule()', 'single space input rule');
 included('pasteHTML:', 'native HTML clipboard bridge');
 included("addEventListener('beforeunload'", 'browser unsaved-changes guard');
 included('function hasUnsavedChanges()', 'unsaved state exposed to the guard');
+included('data-marko-restart', 'explicit list restarts are marked');
+check('source: input rule never eagerly merges the new list', () => {
+  assert.doesNotMatch(html, /caretIn\(li\);\s*mergeAdjacentLists\(\)/);
+});
+check('source: merge guard skips explicit restarts and preserves the caret', () => {
+  const fn = html.slice(html.indexOf('function mergeAdjacentLists()'),
+                        html.indexOf('/* ---------- deterministic Enter'));
+  assert.match(fn, /data-marko-restart/);
+  assert.match(fn, /caretOffset\(\)/);
+  assert.match(fn, /restoreCaret\(saved\)/);
+});
 
 /* ---- native shell: quit/close guard + HTML paste ---- */
 const inSwift = (s, label) => check('swift: ' + label, () => assert.ok(swift.includes(s), label));

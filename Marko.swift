@@ -794,6 +794,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           out.push('pasteNoBlank=' + !pasted.includes('\\n\\n') + '/' + JSON.stringify(pasted));
           // A deliberate 1. restart stays two lists after a render round trip
           out.push('restart=' + (mdToHtml('1. a\\n2. b\\n\\n1. x\\n').match(/<ol/g) || []).length);
+          // A list typed below an existing one must stay separate AND keep the
+          // caret inside its own <li>. It used to be merged, which dropped the
+          // caret at the document start in WKWebView.
+          doc.innerHTML = '<ul><li>one</li></ul><p>*</p>';
+          caret(doc.querySelector('p').firstChild, 1);
+          tryInputRule();
+          const uls = doc.querySelectorAll('ul');
+          const cs = window.getSelection();
+          const cp = cs && cs.rangeCount && cs.anchorNode
+            ? (cs.anchorNode.nodeType === 3 ? cs.anchorNode.parentNode : cs.anchorNode) : null;
+          out.push('listBelow=' + uls.length + '/' +
+            (cp && uls[1] && uls[1].contains(cp) ? 'caretInNew' : 'caretLost'));
+          out.push('listBelowRT=' + (mdToHtml(docToMarkdown()).match(/<ul/g) || []).length);
           clearTimeout(saveTimer);
           window.webkit.messageHandlers.native.postMessage({type:'log',
             text:'SELFTEST EDIT ' + out.join(' | ')});

@@ -38,6 +38,9 @@ Xcode project, no Electron, no Rust.
 - Paste is structure-aware: copied list items stay list items, Markdown blocks become real blocks, and repeated pastes never accumulate blank lines or carriage returns.
 - Type `## ` (or `# ` … `###### `) for a heading and `> ` for a quote, the same way `- ` and `1. ` make lists.
 - `1.` always shows its number, and a second `1.` list below an existing one stays a separate list instead of silently renumbering.
+- A bullet list typed directly below another bullet list stays a separate
+  list; Marko saves the second one with `*` bullets so the break survives
+  reload (Markdown has no other way to express two adjacent unordered lists).
 - Quitting (⌘Q) or closing a window with unsaved changes prompts Save / Discard / Cancel; browser tabs get the same guard.
 - File ▸ Open Recent lists your last 10 documents, with a Clear Menu item.
 - Marko ▸ Settings… (⌘,) is a native macOS appearance picker: System / Light / Dark.

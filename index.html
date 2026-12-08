@@ -373,9 +373,16 @@ function tableAligns(L) {
   });
   return a.some(x => x === null) ? null : a;
 }
+/* A marker with no text after it ("-", "*", "1.") is still a list item.
+   CommonMark requires a space after the marker when parsing prose, but our
+   serializer emits bare markers for empty items; treating those lines as
+   paragraphs silently drops an empty list on save/reload. */
+const LIST_MARKER = /^\s*([-*+]|\d+\.)(?:[ \t]+|[ \t]*$)/;
+const ORDERED_LINE = /^\s*\d+\./;
+const BULLET_LINE = /^\s*([*+-])(?:[ \t]+|[ \t]*$)/;
 function isBlockStart(L) {
   return /^\s*$/.test(L) || /^\s{0,3}#{1,6}\s/.test(L) || /^\s*```/.test(L) ||
-    /^\s*>/.test(L) || /^\s*([-*+]|\d+\.)\s+/.test(L) || /^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L);
+    /^\s*>/.test(L) || LIST_MARKER.test(L) || /^\s*([-*_])\s*\1\s*\1[\s-]*$/.test(L);
 }
 /* A line ending in two spaces (or a backslash) is an explicit HARD break;
    any other newline inside a paragraph is a soft break. Both render as <br>,
@@ -395,7 +402,7 @@ function paragraphHtml(lines) {
    "1. a\n2. b\n\n1. x" reloads as one 3-item list and silently renumbers x. */
 function isListRestart(nextLine, ordered, startNum, itemCount) {
   if (!ordered || !nextLine) return false;
-  const m = /^\s*(\d+)[.)]\s+/.exec(nextLine);
+  const m = /^\s*(\d+)[.)]/.exec(nextLine);
   if (!m) return false;
   return (parseInt(m[1], 10) || 1) !== startNum + itemCount;
 }
@@ -422,7 +429,7 @@ function normalizePasteText(text) {
     .replace(/^\n+|\n+$/g, '');
 }
 function hasBlockMarkdown(text) {
-  return /^\s{0,3}(#{1,6}\s|>|```|\||[-*+]\s|\d+[.)]\s|([-*_])\s*\1\s*\1)/m.test(text)
+  return /^\s{0,3}(#{1,6}\s|>|```|\||[-*+](?:\s|$)|\d+[.)](?:\s|$)|([-*_])\s*\1\s*\1)/m.test(text)
       || /\n\s*\n/.test(text);
 }
 function mdToHtml(src) {
@@ -457,8 +464,11 @@ function mdToHtml(src) {
       const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/,'')); i++; }
       out.push('<blockquote>'+inline(buf.join(' '))+'</blockquote>'); continue;
     }
-    if (/^\s*([-*+]|\d+\.)\s+/.test(L)) {
-      const ordered = /^\s*\d+\.\s+/.test(L), items = [], marker = /^\s*([-*+]|\d+\.)\s+/;
+    if (LIST_MARKER.test(L)) {
+      const ordered = ORDERED_LINE.test(L), items = [], marker = LIST_MARKER;
+      /* CommonMark: changing the bullet character across a blank line starts
+         a NEW list. Remember this list's bullet so a deliberate restart survives. */
+      const listChar = ordered ? '' : ((BULLET_LINE.exec(L) || [])[1] || '');
       const startNum = ordered ? (parseInt((L.match(/^\s*(\d+)\./) || [])[1], 10) || 1) : 1;
       const forceStart = pendingRestart; pendingRestart = false;
       /* A list is ONE block. Blank lines between items (loose list) and indented
@@ -469,16 +479,18 @@ function mdToHtml(src) {
       while (i < lines.length) {
         const line = lines[i];
         if (marker.test(line)) {
-          if (/^\s*\d+\.\s+/.test(line) !== ordered) break;
+          if (ORDERED_LINE.test(line) !== ordered) break;
           items.push(line.replace(marker, '')); i++; continue;
         }
         if (/^\s*$/.test(line)) {
           let j = i; while (j < lines.length && /^\s*$/.test(lines[j])) j++;
           if (j >= lines.length) { i = j; break; }
           const nxt = lines[j], nextIsMarker = marker.test(nxt);
-          const sameKind = nextIsMarker && (/^\s*\d+\.\s+/.test(nxt) === ordered);
+          const sameKind = nextIsMarker && (ORDERED_LINE.test(nxt) === ordered);
           const cont = !nextIsMarker && /^\s+\S/.test(nxt) && !isBlockStart(nxt);
-          if (sameKind && isListRestart(nxt, ordered, startNum, items.length)) {
+          const bulletM = ordered ? null : BULLET_LINE.exec(nxt);
+          const bulletChanged = !!(bulletM && listChar && bulletM[1] !== listChar);
+          if (sameKind && (isListRestart(nxt, ordered, startNum, items.length) || bulletChanged)) {
             pendingRestart = true; break;
           }
           if (!sameKind && !cont) break;
@@ -497,7 +509,9 @@ function mdToHtml(src) {
         return '<li'+(task ? ' class=\"task\"' : '')+'>'+t+'</li>';
       }).join('');
       const ltag = ordered ? 'ol' : 'ul';
-      const lattr = (ordered && (startNum !== 1 || forceStart)) ? ' start="'+startNum+'"' : '';
+      const lattr = ordered
+        ? ((startNum !== 1 || forceStart) ? ' start="'+startNum+'"' : '')
+        : (forceStart ? ' data-marko-restart="1"' : '');
       out.push('<'+ltag+lattr+'>'+body+'</'+ltag+'>'); continue;
     }
     const buf = [L]; i++;
@@ -548,7 +562,8 @@ function listMd(list, depth) {
     const body = inlineMd(flat).replace(/\s*\n\s*/g,' ').trim();
     const text = task + body;
     const base = list.tagName === 'OL' ? (parseInt(list.getAttribute('start'), 10) || 1) : 1;
-    const prefix = '  '.repeat(depth) + (list.tagName === 'OL' ? (base+idx)+'. ' : '- ');
+    const bullet = list.hasAttribute('data-marko-restart') ? '*' : '-';
+    const prefix = '  '.repeat(depth) + (list.tagName === 'OL' ? (base+idx)+'. ' : bullet + ' ');
     rows.push(prefix + text);
     nested.forEach(n => rows.push(listMd(n, depth+1)));
   });
@@ -1148,6 +1163,13 @@ function caretInNonEmpty(el) {
   const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
 }
 function mergeAdjacentLists() {
+  /* A list created by an input rule (or restored from a deliberate Markdown
+     break) is its own block. Folding it into the list above moves the live
+     <li>, which makes WebKit drop the caret at the document start. */
+  const fresh = el => el.hasAttribute('data-marko-restart') || el.hasAttribute('start');
+  const s0 = window.getSelection();
+  const hadCaret = s0 && s0.rangeCount && s0.isCollapsed && doc.contains(s0.anchorNode);
+  const saved = hadCaret ? caretOffset() : null;
   let again = true;
   while (again) {
     again = false;
@@ -1155,10 +1177,14 @@ function mergeAdjacentLists() {
       if (!/^(UL|OL)$/.test(el.tagName)) return;
       const nx = arr[i + 1];
       if (!nx || nx.tagName !== el.tagName) return;
-      if (el.tagName === 'OL' && (el.hasAttribute('start') || nx.hasAttribute('start'))) return;
+      if (fresh(el) || fresh(nx)) return;
       while (nx.firstChild) el.appendChild(nx.firstChild);
       nx.remove(); again = true;
     });
+  }
+  if (saved !== null) {
+    const s = window.getSelection();
+    if (!s.rangeCount || !doc.contains(s.anchorNode)) restoreCaret(saved);
   }
 }
 /* ---------- deterministic Enter / Shift+Enter ----------
@@ -1327,8 +1353,16 @@ function tryInputRule() {
     li.appendChild(document.createTextNode(' '));
     node.appendChild(li);
     if (ctx.block) doc.replaceChild(node, ctx.block); else doc.replaceChild(node, ctx.a);
+    /* A typed marker is an explicit NEW list; never fold it into the one
+       above, because moving the live <li> makes WebKit drop the caret at the
+       document start. Only flag it as a restart when it actually sits next to
+       another list of the same kind: flagging every created list would make
+       every document serialize with '*' bullets and leave reload no way to
+       tell a deliberate break apart. */
+    const adjacent = [node.previousElementSibling, node.nextElementSibling]
+      .some(s => s && s.tagName === node.tagName);
+    if (adjacent) node.setAttribute('data-marko-restart', '1');
     caretIn(li);
-    mergeAdjacentLists();
   } else {
     const node = document.createElement(rule.kind === 'heading' ? 'h' + rule.level : 'blockquote');
     if (ctx.block) doc.replaceChild(node, ctx.block); else doc.replaceChild(node, ctx.a);
